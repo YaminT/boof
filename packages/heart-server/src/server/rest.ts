@@ -149,7 +149,10 @@ export function mountOps(
 ): void {
   for (const op of ops) {
     register(app, op, deps, opts, false);
-    if (opts.legacy && op.rest.path.startsWith("/projects/{projectId}/tasks")) {
+    if (
+      opts.legacy &&
+      (op.rest.path.startsWith("/projects/{projectId}/tasks") || op.name === "painter.run")
+    ) {
       register(app, op, deps, opts, true);
     }
   }
@@ -165,6 +168,7 @@ function register(app: Hono, op: AnyOperation, deps: RestDeps, opts: MountOption
   const readsQuery = method === "GET" || method === "DELETE";
 
   app.on(method, opts.prefix + honoPath(path, legacy), async (c) => {
+    if (op.name === "painter.run") c.header("Cache-Control", "private, no-store");
     const principal = c.get("principal");
     op.assertScope(principal);
 

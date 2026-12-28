@@ -11,9 +11,12 @@
       "path": "../heart"
     },
     {
+      "path": "../painter"
+    },
+    {
       "path": "../owlish"
     }
   ],
   "include": ["src/**/*"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/**/test-support/**", "src/**/test-ui-session.ts"]
 }

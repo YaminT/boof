@@ -2,7 +2,7 @@
   "name": "boof-runner",
   "version": "0.8.2",
   "private": true,
-  "description": "Agent Task Runner \u2014 queue prompts and run them through a planner \u2192 developer \u2192 reviewer pipeline",
+  "description": "Agent Task Runner — queue prompts and run them through a planner → developer → reviewer pipeline",
   "type": "module",
   "engines": {
     "node": ">=22.22"
@@ -29,12 +29,13 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "build:server": "npm run build -w @boof/facedisk && npm run build -w @boof/boof",
-    "typecheck": "tsc -b && tsc -p packages/facedisk/ui --noEmit",
+    "typecheck": "tsc -b && tsc -p packages/heart-server/tsconfig.test-support.json && tsc -p packages/facedisk/ui --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:painter:ui": "playwright test --config packages/facedisk/ui/test-fixtures/painter/playwright.config.ts && npm run build -w @boof/facedisk && playwright test --config packages/facedisk/ui/test-fixtures/painter-real/playwright.config.ts",
     "dev": "tsx bin/src/boof-runner.ts",
     "dev:fake-concierge": "tsx bin/test-support/dev-serve.mts",
-    "desktop:build": "npm run build -w @boof/facedisk && npm run build -w @boof/desktop",
+    "desktop:build": "npm run build -w @boof/painter && npm run build -w @boof/facedisk && npm run build -w @boof/desktop",
     "desktop": "npm run desktop:build && npm run start -w @boof/desktop",
     "desktop:dist": "npm run desktop:build && npm run dist -w @boof/desktop",
     "desktop:dist:mac": "npm run desktop:build && npm run dist:mac -w @boof/desktop",
@@ -46,13 +47,14 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.5.0",
+    "@boof/runner": "*",
+    "@playwright/test": "1.66.1",
     "@types/node": "^22.20.5",
     "prettier": "^3.9.10",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
-    "@boof/runner": "*"
+    "vitest": "^5.1.0"
   },
   "overrides": {
     "tar": "^7.5.22",

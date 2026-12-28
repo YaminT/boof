@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { BOOF_VERSION, mcpSettings, ScopeSchema, securitySettings, TrustSchema } from "@boof/heart";
+import {
+  BOOF_VERSION,
+  mcpSettings,
+  painterSettings,
+  ScopeSchema,
+  securitySettings,
+  TrustSchema,
+} from "@boof/heart";
 import { defineOp } from "../define-op.js";
 import { READ } from "./common.js";
 
@@ -18,6 +25,7 @@ export const WhoamiSchema = z.object({
     version: z.string(),
     authMode: z.enum(["local-trust", "required"]),
     mcpEnabled: z.boolean(),
+    painterEnabled: z.boolean(),
   }),
 });
 
@@ -25,7 +33,7 @@ export const whoami = defineOp({
   name: "auth.whoami",
   title: "Who am I",
   description:
-    "Returns the calling principal (kind, id, name, trust, scopes, projects) and basic server facts (version, auth mode, whether MCP is enabled). No input. Needs no scope; any authenticated caller may use it. No side effects.",
+    "Returns the calling principal (kind, id, name, trust, scopes, projects) and basic server facts (version, auth mode, whether MCP and Painter are enabled). No input. Needs no scope; any authenticated caller may use it. No side effects.",
   scope: [],
   projectScoped: false,
   input: z.strictObject({}),
@@ -53,6 +61,7 @@ export const whoami = defineOp({
         version: BOOF_VERSION,
         authMode: securitySettings(settings).auth.mode,
         mcpEnabled: mcpSettings(settings).enabled,
+        painterEnabled: painterSettings(settings).enabled,
       },
     };
   },

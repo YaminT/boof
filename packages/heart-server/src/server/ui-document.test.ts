@@ -20,6 +20,7 @@ describe("relativeBase", () => {
     ["/p/boof/tasks", "../../"],
     ["/p/boof/tasks/t1/changes", "../../../../"],
     ["/p/boof/tasks/a%2Fb", "../../../"],
+    ["/p/boof/painter/n/node-1", "../../../../"],
   ])("%s -> %s", (path, base) => expect(relativeBase(path)).toBe(base));
 });
 
@@ -36,6 +37,11 @@ describe("isUiPath", () => {
     "/p/boof/tasks/t1/changes",
     "/p/boof/plans/repo/migration-lock",
     "/p/my%20proj/settings/keys",
+    "/p/boof/painter",
+    "/p/boof/painter/n/node-1",
+    "/p/boof/painter/e/from~to",
+    "/p/boof/painter/pair/a~b",
+    "/p/boof/painter/impact/node",
   ])("true: %s", (p) => expect(isUiPath(p)).toBe(true));
   it.each([
     "/p",

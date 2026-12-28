@@ -4,7 +4,14 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { atomicWrite, readText, withFileLock } from "./atomic.js";
 import { withProcessLock, type ProcessLockOptions } from "./process-lock.js";
 import { toKebabId, uniqueKebabId } from "./ids.js";
-import { assertKebabId, dataRootPaths, projectPaths, statusDir } from "./paths.js";
+import {
+  assertKebabId,
+  dataRootPaths,
+  painterEditsProjectDir,
+  painterProjectDir,
+  projectPaths,
+  statusDir,
+} from "./paths.js";
 import { isInsidePath, resolveUnbornPath } from "./project-path.js";
 import { isFilesystemRoot } from "./windows-acl.js";
 import { nowIso } from "./runtime.js";
@@ -558,6 +565,8 @@ export class ProjectStore {
       next.updated = nowIso();
       const project = ProjectSchema.parse(next);
       await withFileLock(path, () => atomicWrite(path, JSON.stringify(project, null, 2) + "\n"));
+      if (project.workingDirectory !== current.workingDirectory)
+        await rm(painterProjectDir(this.root, id), { recursive: true, force: true });
       this.invalidateListFlight();
       return project;
     });
@@ -592,6 +601,10 @@ export class ProjectStore {
     }
     if (opts.purge) {
       await rm(this.dir(id), { recursive: true, force: true });
+      await Promise.all([
+        rm(painterProjectDir(this.root, id), { recursive: true, force: true }),
+        rm(painterEditsProjectDir(this.root, id), { recursive: true, force: true }),
+      ]);
       this.invalidateListFlight();
     } else await this.archive(id);
   }

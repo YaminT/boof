@@ -40,6 +40,7 @@ export function TaskDetailPage({
   pid,
   taskId,
   view,
+  file,
   data,
   navigate,
   previous,
@@ -50,6 +51,7 @@ export function TaskDetailPage({
   pid: string;
   taskId: string;
   view: RouteView;
+  file?: string;
   data: AppData;
   navigate: Navigate;
   /** The route the user came from; the back link returns to it (a plan, Tasks or the Overview). */
@@ -106,6 +108,7 @@ export function TaskDetailPage({
       pid={pid}
       taskId={taskId}
       view={view}
+      file={file}
       data={data}
       navigate={navigate}
       backHref={backHref}
@@ -119,6 +122,7 @@ function ExistingTask({
   pid,
   taskId,
   view,
+  file,
   data,
   navigate,
   backHref,
@@ -128,6 +132,7 @@ function ExistingTask({
   pid: string;
   taskId: string;
   view: RouteView;
+  file?: string;
   data: AppData;
   navigate: Navigate;
   backHref: string;
@@ -161,6 +166,7 @@ function ExistingTask({
       pid={pid}
       task={task}
       view={view}
+      file={file}
       data={data}
       navigate={navigate}
       backHref={backHref}
@@ -175,6 +181,7 @@ function Loaded({
   pid,
   task,
   view,
+  file,
   data,
   navigate,
   backHref,
@@ -186,6 +193,7 @@ function Loaded({
   pid: string;
   task: NonNullable<ReturnType<typeof useTask>["task"]>;
   view: RouteView;
+  file?: string;
   data: AppData;
   navigate: Navigate;
   backHref: string;
@@ -318,7 +326,7 @@ function Loaded({
           )}
           {view === "changes" && (
             <Suspense fallback={null}>
-              <ChangesTab pid={pid} task={task} />
+              <ChangesTab pid={pid} task={task} file={file} />
             </Suspense>
           )}
           {view === "questions" && <QuestionsTab pid={pid} task={task} reload={reload} />}

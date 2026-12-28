@@ -18,43 +18,11 @@ import { MockTool, ToolRegistry } from "@boof/runner";
 
 const UPDATE = process.env["UPDATE_HARNESS_DOCS"] === "1";
 
-/** RC 0.5.0 deliberately excludes the sandbox and update-notice documentation files. */
-function withoutDeferredRcDocs(markdown: string): string {
-  return (
-    markdown
-      .replace(
-        ', sandbox?: { denyTcpPorts?: (integer 1..65535)[], mode?: "off" | "enforce", readPaths?: string[], writePaths?: string[] }',
-        "",
-      )
-      .replace(/^- `updates`:.*(?:\n|$)/m, "")
-      .replace(/^### harnesses\n[\s\S]*?(?=^### )/m, "")
-      .replace("There are 95 operations.", "There are 92 operations.")
-      // 0.6.0 wizard server: two REST-only operations and a field of plans.get.
-      .replace(
-        /^#### `GET \/api\/v1\/projects\/\{projectId\}\/detect-stack`[\s\S]*?(?=^#### |^### )/m,
-        "",
-      )
-      .replace(
-        /^#### `POST \/api\/v1\/projects\/\{projectId\}\/plans\/\{planId\}\/draft`[\s\S]*?(?=^#### |^### )/m,
-        "",
-      )
-      .replaceAll(", draftTask?: { id: string, status: string }", "")
-      // 0.6.0 schema groundwork (profiles, draftFor, concierge via): no operation uses them yet.
-      .replace(/^- `(?:profile|profiles|activeProfile|draftFor)`:.*(?:\n|$)/gm, "")
-      .replaceAll(", profile?: kebab-id", "")
-      .replaceAll('"gateway" | "project-key" | "claude-code"', '"gateway" | "project-key"')
-      .replace(
-        ', sandbox: { backend: "none" | "linux" | "darwin", mode: "off" | "enforce", offer: boolean, reason: string, state: "off" | "ok" | "unavailable" }',
-        "",
-      )
-  );
-}
-
 describe("the generated harness guide", () => {
   it("has an up-to-date reference section and embedded copy (UPDATE_HARNESS_DOCS=1 rewrites them)", async () => {
     const current = await readFile(HARNESS_MD_PATH, "utf8");
     const expected = await expectedHarnessMd(current);
-    const reference = withoutDeferredRcDocs(expected);
+    const reference = expected;
     if (UPDATE) {
       await writeFile(HARNESS_MD_PATH, reference);
       await writeFile(HARNESS_TS, embeddedModule(reference));

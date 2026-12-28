@@ -176,7 +176,12 @@ export interface Whoami {
     /** When the calling key expires; absent when it never does. */
     expiresAt?: string;
   };
-  server: { version: string; authMode: "local-trust" | "required"; mcpEnabled: boolean };
+  server: {
+    version: string;
+    authMode: "local-trust" | "required";
+    mcpEnabled: boolean;
+    painterEnabled: boolean;
+  };
 }
 
 /** A project as the project operations return it: the stored project plus whether a key is stored. */
@@ -345,4 +350,50 @@ export interface N8nUpdateInput {
   } | null;
   apiKey?: string | null;
   rotateWebhookSecret?: boolean;
+}
+
+export type PainterRequest =
+  | { action: "status" }
+  | { action: "follow"; enabled: boolean }
+  | { action: "paint"; mode: "check" | "rebuild" }
+  | {
+      action: "view";
+      at: string;
+      inside?: string;
+      mode?: "systems" | "packages" | "files";
+      servicesOnly?: boolean;
+      cursor?: string;
+    }
+  | {
+      action: "node";
+      at: string;
+      nodeId: string;
+      section: "summary" | "inside" | "uses" | "usedBy" | "tests" | "removed";
+      cursor?: string;
+    }
+  | {
+      action: "connection";
+      at: string;
+      fromId: string;
+      toId: string;
+      relationId?: string;
+      cursor?: string;
+    }
+  | { action: "pair"; at: string; a: string; b: string; depth?: number }
+  | { action: "impact"; at: string; nodeId?: string; relationId?: string; depth?: number }
+  | { action: "search"; at: string; term: string; cursor?: string }
+  | { action: "coverage"; at: string }
+  | { action: "evidence"; at: string; evidenceId: string; excerpt?: boolean }
+  | { action: "changes"; taskId: string }
+  | { action: "save"; at: string; expectedRevision: number; patch: Record<string, unknown> }
+  | { action: "reattach"; at: string; expectedRevision: number; from: string; to: string }
+  | {
+      action: "undoReattach";
+      at: string;
+      expectedRevision: number;
+      undo: { from: string; to: string; edit: Record<string, unknown> };
+    };
+export interface PainterResult<T = Record<string, unknown>> {
+  action: PainterRequest["action"];
+  result: T;
 }

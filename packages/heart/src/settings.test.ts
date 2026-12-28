@@ -22,6 +22,7 @@ import { defaultSettings } from "./settings.js";
 import { newTask, parseTask, serializeTask } from "./task-file.js";
 import {
   ConciergeSettingsSchema,
+  PainterSettingsSchema,
   OrchestrationProfileSchema,
   ProjectPatchSchema,
   TaskFrontmatterSchema,
@@ -86,6 +87,19 @@ describe("concierge settings", () => {
 });
 
 describe("settings compatibility", () => {
+  it("keeps Painter disabled when absent and accepts only its explicit enabled switch", () => {
+    expect(defaultSettings().painter).toBeUndefined();
+    expect(PainterSettingsSchema.parse({})).toEqual({ enabled: false });
+    expect(
+      SettingsSchema.parse({ ...defaultSettings(), painter: { enabled: true } }).painter,
+    ).toEqual({
+      enabled: true,
+    });
+    expect(SettingsPatchSchema.safeParse({ painter: { enabled: true, extra: true } }).success).toBe(
+      false,
+    );
+  });
+
   it("adds the claude-agent model without changing default role tools", () => {
     const settings = defaultSettings();
     expect(settings.models["claude-agent"]).toEqual(["default"]);

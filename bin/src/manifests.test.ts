@@ -85,6 +85,23 @@ describe("workspace manifests", () => {
     expect(ignore.split(/\r?\n/)).toContain("package-lock.json");
   });
 
+  it("keeps Painter private, pins its parser alias, and gives only Heart Server a direct edge", async () => {
+    const painter = await read("packages/painter");
+    expect(painter.private).toBe(true);
+    expect(painter.devDependencies?.["painter-typescript"]).toBe("npm:typescript@5.9.3");
+    expect(painter.dependencies?.["jsonc-parser"]).toBe("3.3.1");
+    expect(painter.dependencies?.ignore).toBe("7.0.18");
+    const server = await read("packages/heart-server");
+    expect(server.dependencies?.["@boof/painter"]).toBe("*");
+    const root = await read(".");
+    for (const rel of await workspaceDirs()) {
+      if (rel === "packages/heart-server" || rel === "packages/painter") continue;
+      const pkg = await read(rel);
+      expect(pkg.dependencies?.["@boof/painter"], rel).toBeUndefined();
+    }
+    expect(root.engines.node).toBe(">=22.22");
+  });
+
   it("keeps the Claude Agent SDK in CLI/server installs and outside desktop bundles", async () => {
     const sdk = "@anthropic-ai/claude-agent-sdk";
     const expected = "0.3.322";

@@ -335,6 +335,7 @@ describe("tools generated from the registry", () => {
         "boof_delete_n8n",
         "boof_list_n8n_workflows",
         "boof_refresh_n8n_workflows",
+        "boof_run_painter",
       ]
     `);
     // Every exposed JSON operation except file upload and download. Concierge is REST/CLI only.
@@ -342,7 +343,7 @@ describe("tools generated from the registry", () => {
       (o) => (!o.rest.kind || o.rest.kind === "json") && o.mcp.expose,
     );
     expect(names).toHaveLength(jsonOps.length);
-    expect(names).toHaveLength(88);
+    expect(names).toHaveLength(89);
     const scopesByTool = Object.fromEntries(
       exposedOps(await import("../api/index.js").then((m) => m.registry)).map((o) => [
         o.mcp.name,
@@ -360,6 +361,7 @@ describe("tools generated from the registry", () => {
       boof_revoke_client: "auth:admin",
       boof_create_webhook: "admin",
       boof_update_settings: "settings:write",
+      boof_run_painter: "painter:read",
     });
     for (const t of tools) {
       expect(t.inputSchema.type).toBe("object");
@@ -382,7 +384,12 @@ describe("tools generated from the registry", () => {
         scopes: ["plans:read"],
         projects: ["shop"],
       },
-      server: { version: BOOF_VERSION, authMode: "local-trust", mcpEnabled: true },
+      server: {
+        version: BOOF_VERSION,
+        authMode: "local-trust",
+        mcpEnabled: true,
+        painterEnabled: false,
+      },
     });
   });
 
@@ -406,6 +413,43 @@ describe("tools generated from the registry", () => {
     const res = await call(client, "boof_list_tasks");
     expect(res.isError).toBeFalsy();
     expect(res.structuredContent?.items).toEqual([]);
+  });
+
+  it("serves Painter status for project-pinned and unpinned MCP clients and denies an unscoped client", async () => {
+    await services.createProject({ workingDirectory: repo, id: "shop" }, LOCAL_PRINCIPAL);
+    await new SettingsStore(root).save({
+      ...defaultSettings(),
+      painter: { enabled: true },
+      security: { ...defaultSettings().security, allowedProjectRoots: [repo] },
+    });
+    const scoped = await clientPrincipal(["projects:read", "painter:read"], "review", ["shop"]);
+    const unpinned = await connect(scoped);
+    const openResult = await call(unpinned, "boof_run_painter", {
+      projectId: "shop",
+      request: { action: "status" },
+    });
+    expect(openResult.isError).toBeFalsy();
+    expect(openResult.structuredContent).toMatchObject({
+      action: "status",
+      result: { publication: null, coverage: null },
+    });
+
+    const pinned = await connect(scoped, "shop");
+    const pinnedTool = (await pinned.listTools()).tools.find(
+      (tool) => tool.name === "boof_run_painter",
+    );
+    expect(Object.keys(pinnedTool?.inputSchema.properties ?? {})).not.toContain("projectId");
+    const pinnedResult = await call(pinned, "boof_run_painter", { request: { action: "status" } });
+    expect(pinnedResult.isError).toBeFalsy();
+    expect(pinnedResult.structuredContent).toMatchObject({
+      action: "status",
+      result: { publication: null },
+    });
+
+    const denied = await connect(await clientPrincipal(["projects:read"], "review", ["shop"]));
+    expect((await denied.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      "boof_run_painter",
+    );
   });
 
   it("the local principal lists the administration tools, but not the file transfer", async () => {
@@ -853,10 +897,16 @@ describe("stdio principal", () => {
     );
   });
 
-  it("MCP_REVIEW_SCOPES equals SCOPES minus admin, auth:admin, settings:write", async () => {
+  it("MCP_REVIEW_SCOPES excludes admin, settings write and all Painter scopes", async () => {
     const { MCP_REVIEW_SCOPES } = await import("../api/local-principal.js");
     expect(MCP_REVIEW_SCOPES).toEqual(
-      SCOPES.filter((s) => s !== "admin" && s !== "auth:admin" && s !== "settings:write"),
+      SCOPES.filter(
+        (s) =>
+          s !== "admin" &&
+          s !== "auth:admin" &&
+          s !== "settings:write" &&
+          !s.startsWith("painter:"),
+      ),
     );
   });
 

@@ -1,0 +1,1971 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Boof · Painter design walkthrough</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #f3f5f7;
+        --paper: #fff;
+        --ink: #17212b;
+        --muted: #515f6c;
+        --rule: #d4dde5;
+        --stroke: #667d8c;
+        --brand: #2f5a75;
+        --brandink: #224f6b;
+        --wash: #e7f1f7;
+        --dot: #dae3ea;
+        --warn: #7e4c09;
+        --warnbg: #fff1d2;
+        --green: #21665a;
+        --greenbg: #e3f4ec;
+        --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+        font:
+          15px/1.48 "IBM Plex Sans",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        color: var(--ink);
+        background: var(--page);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #111a21;
+          --paper: #19252e;
+          --ink: #eff5f9;
+          --muted: #b3c2cd;
+          --rule: #3d4d59;
+          --stroke: #9cb0bf;
+          --brand: #91c5df;
+          --brandink: #b6def2;
+          --wash: #233d4d;
+          --dot: #303f49;
+          --warn: #ffd08c;
+          --warnbg: #453624;
+          --green: #99dec9;
+          --greenbg: #1b3d34;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      main,
+      header {
+        width: min(1540px, 100%);
+        margin: auto;
+        padding-inline: clamp(12px, 3vw, 48px);
+      }
+      header,
+      .line,
+      .cluster,
+      .tool,
+      .mark,
+      .legend,
+      .sectionhead {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding-block: 17px;
+        border-bottom: 1px solid var(--rule);
+        justify-content: space-between;
+      }
+      .mark {
+        font-weight: 650;
+        font-size: 17px;
+        gap: 9px;
+      }
+      .mark i {
+        background: var(--rule);
+        display: block;
+        height: 19px;
+        width: 1px;
+        margin: 0 3px;
+      }
+      .mark strong {
+        font-weight: 500;
+        font-size: 15px;
+      }
+      .meta,
+      small {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      code,
+      .code {
+        font: 13px/1.55 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      h1 {
+        font-size: clamp(24px, 3vw, 32px);
+        font-weight: 610;
+        line-height: 1.16;
+        letter-spacing: -0.03em;
+      }
+      h2 {
+        font-size: 21px;
+        line-height: 1.24;
+        font-weight: 600;
+        letter-spacing: -0.018em;
+        overflow-wrap: anywhere;
+      }
+      h3 {
+        font-size: 16px;
+        line-height: 1.35;
+        font-weight: 600;
+      }
+      h2:focus,
+      h1:focus {
+        outline: none;
+      }
+      p,
+      li {
+        max-width: 76ch;
+        overflow-wrap: anywhere;
+      }
+      button,
+      select {
+        font: inherit;
+        font-weight: 510;
+        color: inherit;
+        background: var(--paper);
+        border: 1px solid var(--rule);
+        border-radius: 7px;
+        min-height: 37px;
+        cursor: pointer;
+        padding: 7px 12px;
+        line-height: 1.35;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--brand);
+        color: var(--brandink);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible,
+      a:focus-visible {
+        outline: 3px solid var(--brand);
+        outline-offset: 3px;
+      }
+      button[aria-pressed="true"],
+      button.selected {
+        background: var(--wash);
+        border-color: var(--brand);
+        color: var(--brandink);
+      }
+      svg {
+        display: block;
+        flex-shrink: 0;
+      }
+      .tool {
+        justify-content: space-between;
+        padding: 24px 0 17px;
+        gap: 14px;
+      }
+      .tool .cluster {
+        gap: 7px;
+      }
+      .titleblock {
+        flex: 1 1 270px;
+        min-width: 0;
+      }
+      .titleblock p {
+        margin-top: 7px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .segment {
+        display: flex;
+        gap: 0;
+      }
+      .segment button {
+        border-radius: 0;
+        margin-right: -1px;
+      }
+      .segment button:first-child {
+        border-radius: 7px 0 0 7px;
+      }
+      .segment button:last-child {
+        border-radius: 0 7px 7px 0;
+        margin-right: 0;
+      }
+      .segment [aria-pressed="true"] {
+        position: relative;
+        z-index: 1;
+      }
+      .bare {
+        background: transparent;
+        color: var(--brandink);
+        border-color: transparent;
+        padding-inline: 6px;
+      }
+      .bare:hover {
+        background: var(--wash);
+        border-color: transparent;
+      }
+      .quiet {
+        font-size: 14px;
+      }
+      .stamp {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .surface {
+        background: var(--paper);
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        overflow: clip;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .surface.open {
+        grid-template-columns: minmax(0, 1fr) clamp(340px, 31vw, 417px);
+      }
+      .workspace {
+        min-width: 0;
+        container-type: inline-size;
+      }
+      .trail {
+        border-bottom: 1px solid var(--rule);
+        padding: 10px 15px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-height: 61px;
+        flex-wrap: wrap;
+      }
+      .trail .line {
+        gap: 6px;
+      }
+      .trail .line span {
+        font-weight: 560;
+      }
+      .canvas {
+        position: relative;
+        isolation: isolate;
+        min-height: 465px;
+        height: clamp(465px, calc(100dvh - 327px), 755px);
+        background-image: radial-gradient(var(--dot) 1px, transparent 1.15px);
+        background-position: center;
+        background-size: 19px 19px;
+      }
+      #lines {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        overflow: visible;
+      }
+      .wire {
+        stroke: var(--stroke);
+        stroke-width: 1.8;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .wire.active {
+        stroke: var(--brand);
+        stroke-width: 3;
+      }
+      .wire.changed {
+        stroke: var(--warn);
+        stroke-width: 2.5;
+        stroke-dasharray: 6 5;
+      }
+      .hit {
+        stroke: transparent;
+        stroke-width: 22;
+        fill: none;
+        cursor: pointer;
+        pointer-events: stroke;
+      }
+      .node,
+      .edge {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        left: var(--x);
+        top: var(--y);
+        box-shadow: 0 2px 3px #1426330c;
+      }
+      .node {
+        width: clamp(175px, 28cqw, 245px);
+        min-height: 94px;
+        display: flex;
+        justify-content: flex-start;
+        text-align: left;
+        gap: 12px;
+        padding: 14px;
+        border: 1.5px solid var(--stroke);
+        border-radius: 10px;
+      }
+      .node .content {
+        display: grid;
+        gap: 3px;
+        min-width: 0;
+      }
+      .node b {
+        font-size: clamp(16px, 2.4cqw, 19px);
+        font-weight: 620;
+        letter-spacing: -0.02em;
+      }
+      .node .glyph {
+        background: var(--wash);
+        color: var(--brandink);
+        border-radius: 8px;
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+      }
+      .node .chev {
+        margin-left: auto;
+        color: var(--muted);
+      }
+      .node:hover,
+      .edge:hover,
+      .node.selected,
+      .edge.selected {
+        box-shadow: 0 0 0 1.5px var(--brand);
+      }
+      .edge {
+        min-height: 48px;
+        display: grid;
+        gap: 1px;
+        padding: 6px 12px;
+        border-color: var(--stroke);
+        color: var(--brandink);
+        font-size: 14px;
+        font-weight: 615;
+        text-align: center;
+      }
+      .edge small {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 480;
+      }
+      .edge.changed,
+      .flag {
+        color: var(--warn);
+        background: var(--warnbg);
+        border-color: var(--warn);
+      }
+      .edge.changed small {
+        color: inherit;
+      }
+      .legend {
+        border-top: 1px solid var(--rule);
+        padding: 14px 20px;
+        justify-content: space-between;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      aside {
+        border-left: 1px solid var(--rule);
+        min-width: 0;
+        background: var(--paper);
+        font-size: 14px;
+        max-height: clamp(575px, calc(100dvh - 211px), 865px);
+        overflow: auto;
+        overscroll-behavior: contain;
+      }
+      aside .sectionhead {
+        background: var(--paper);
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        border-bottom: 1px solid var(--rule);
+        padding: 11px 16px;
+        justify-content: space-between;
+        flex-wrap: nowrap;
+      }
+      aside .sectionhead h2 {
+        flex: 1;
+      }
+      aside .sectionhead .bare {
+        flex: none;
+        padding: 6px;
+        min-width: 44px;
+      }
+      .inspector {
+        padding: 18px 20px 24px;
+      }
+      .stack {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .group {
+        display: grid;
+        gap: 8px;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .divider {
+        height: 1px;
+        background: var(--rule);
+      }
+      .row {
+        display: flex;
+        width: 100%;
+        padding: 11px 12px;
+        justify-content: space-between;
+        text-align: left;
+        overflow-wrap: anywhere;
+        gap: 10px;
+        font-size: 15px;
+      }
+      .row span:first-child {
+        min-width: 0;
+      }
+      .row b,
+      .row small,
+      .row code {
+        display: block;
+      }
+      .row b {
+        font-size: 15px;
+        font-weight: 595;
+      }
+      .row small,
+      .row code {
+        margin-top: 4px;
+      }
+      .row .action {
+        flex: none;
+        color: var(--brandink);
+        font-weight: 550;
+        font-size: 14px;
+      }
+      .listbody,
+      .inner {
+        padding: clamp(14px, 3cqw, 38px);
+        gap: 22px;
+      }
+      .listbody .twocol,
+      .inner .twocol {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .inner .line {
+        justify-content: space-between;
+      }
+      .subgraph {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 145px minmax(0, 1fr);
+        align-items: center;
+        padding: 24px 18px;
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        background: radial-gradient(var(--dot) 1px, transparent 1.15px) center/19px 19px;
+      }
+      .subnode {
+        justify-content: flex-start;
+        min-height: 84px;
+        gap: 8px;
+        text-align: left;
+        overflow-wrap: anywhere;
+        border-color: var(--stroke);
+      }
+      .subnode span {
+        min-width: 0;
+      }
+      .subnode small {
+        display: block;
+        color: var(--brandink);
+        margin-top: 5px;
+      }
+      .subedge,
+      .subedge:hover {
+        position: relative;
+        background: transparent;
+        border: 0;
+        min-height: 72px;
+        width: 100%;
+        padding: 0;
+      }
+      .subedge:before {
+        content: "";
+        position: absolute;
+        height: 2px;
+        inset: auto 2px;
+        background: var(--stroke);
+      }
+      .subedge:after {
+        content: "";
+        position: absolute;
+        right: 2px;
+        border-block: 5px solid transparent;
+        border-left: 9px solid var(--stroke);
+      }
+      .subedge span:first-child {
+        position: relative;
+        padding: 11px 9px;
+        border: 1px solid var(--stroke);
+        border-radius: 7px;
+        min-height: 44px;
+        background: var(--paper);
+        color: var(--brandink);
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .subedge:hover span:first-child,
+      .subedge.selected span:first-child {
+        color: var(--brandink);
+        background: var(--wash);
+        border-color: var(--brand);
+      }
+      @container (max-width:680px) {
+        .subgraph {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 16px;
+        }
+        .subedge {
+          min-height: 87px;
+        }
+        .subedge:before {
+          width: 2px;
+          height: auto;
+          inset: 2px auto;
+        }
+        .subedge:after {
+          right: auto;
+          bottom: 2px;
+          border: 5px solid transparent;
+          border-top: 9px solid var(--stroke);
+          border-bottom-width: 0;
+        }
+        .subnode {
+          min-height: 64px;
+        }
+      }
+      details {
+        border-block-start: 1px solid var(--rule);
+        padding: 2px 0;
+      }
+      summary {
+        cursor: pointer;
+        min-height: 39px;
+        padding: 10px 0;
+        font-weight: 580;
+        color: var(--brandink);
+      }
+      details > p {
+        margin-top: 6px;
+      }
+      .loc {
+        display: grid;
+        gap: 4px;
+        padding-block: 9px;
+        border-bottom: 1px solid var(--rule);
+      }
+      .loc:last-child {
+        border: 0;
+      }
+      .loc code {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .path,
+      .info,
+      .flag {
+        display: block;
+        border-radius: 6px;
+        padding: 10px 12px;
+      }
+      .path {
+        background: var(--page);
+        border: 1px solid var(--rule);
+      }
+      .info {
+        background: var(--wash);
+        color: var(--brandink);
+      }
+      .flag {
+        font-size: 14px;
+        font-weight: 530;
+      }
+      .tag {
+        color: var(--green);
+        background: var(--greenbg);
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 13px;
+        width: fit-content;
+      }
+      .trace {
+        display: grid;
+        gap: 13px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .trace li {
+        counter-increment: step;
+        position: relative;
+        padding-left: 31px;
+      }
+      .trace li:before {
+        content: counter(step);
+        position: absolute;
+        left: 0;
+        top: 0;
+        border: 1px solid var(--rule);
+        color: var(--brandink);
+        background: var(--wash);
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .picks {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: end;
+        gap: 6px;
+      }
+      .picks label {
+        display: grid;
+        gap: 5px;
+        font-size: 13px;
+        font-weight: 540;
+      }
+      .picks select {
+        width: 100%;
+        min-width: 0;
+        height: 44px;
+        padding-inline: 5px;
+        font-size: 14px;
+      }
+      footer {
+        padding: 13px 3px 22px;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .visually-hidden {
+        position: absolute;
+        overflow: hidden;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .skip {
+        position: absolute;
+        left: -1000px;
+      }
+      .skip:focus {
+        position: fixed;
+        left: 10px;
+        top: 10px;
+        background: var(--paper);
+        padding: 10px;
+        z-index: 5;
+        color: var(--brandink);
+      }
+      @container (min-width:576px) and (max-width:740px) {
+        .node {
+          gap: 8px;
+          padding: 10px;
+        }
+        .node .chev {
+          display: none;
+        }
+        .node .glyph {
+          width: 29px;
+          height: 32px;
+        }
+      }
+      @container (max-width:575px) {
+        .canvas {
+          height: 655px;
+        }
+        .node,
+        .edge {
+          left: var(--nx);
+          top: var(--ny);
+        }
+        .node {
+          min-height: 86px;
+          width: clamp(140px, 55cqw, 224px);
+          padding: 10px;
+          gap: 7px;
+        }
+        .node .glyph {
+          width: 28px;
+          height: 28px;
+        }
+        .node b {
+          font-size: 16px;
+        }
+        .node .chev {
+          display: none;
+        }
+        .node small {
+          font-size: 12px;
+        }
+        .edge {
+          padding: 6px 8px;
+          min-width: 78px;
+        }
+        .listbody .twocol,
+        .inner .twocol {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .trail,
+        .legend {
+          padding-inline: 11px;
+        }
+        .row {
+          padding-inline: 10px;
+        }
+      }
+      @container (max-width:335px) {
+        .node .glyph {
+          display: none;
+        }
+        .edge[data-id="diff"] {
+          min-width: 70px;
+          padding-inline: 5px;
+        }
+        .trail {
+          gap: 2px;
+        }
+      }
+      @media (max-width: 1010px) {
+        .surface.open {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        aside {
+          border-left: 0;
+          border-top: 1px solid var(--rule);
+          max-height: none;
+          scroll-margin-top: 0;
+        }
+        .inspector {
+          padding: 16px;
+        }
+        .tool {
+          padding: 17px 0 14px;
+        }
+        .tool .cluster {
+          gap: 6px;
+        }
+        button,
+        select,
+        .picks select,
+        aside .sectionhead .bare {
+          min-height: 44px;
+        }
+        .tool button {
+          font-size: 14px;
+          padding-inline: 10px;
+        }
+        header {
+          padding-block: 12px;
+        }
+      }
+      @media (max-width: 480px) {
+        .tool > .cluster {
+          width: 100%;
+        }
+        .tool > .cluster > button,
+        .tool > .cluster > .segment {
+          flex: auto;
+        }
+        .segment button {
+          flex: 1;
+        }
+        .stamp {
+          font-size: 12px;
+        }
+        .row {
+          font-size: 14px;
+        }
+        .picks {
+          grid-template-columns: minmax(0, 1fr) 44px;
+        }
+        .picks label:last-child {
+          grid-row: 2;
+          grid-column: 1;
+        }
+        .picks button {
+          align-self: center;
+          grid-row: span 2;
+          min-height: 54px;
+        }
+      }
+      @media (forced-colors: active) {
+        .wire {
+          stroke: CanvasText;
+        }
+        .node.selected,
+        .edge.selected {
+          outline: 2px solid Highlight;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a href="#explore" class="skip">Skip to project</a>
+    <header>
+      <div class="mark">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+          <rect width="26" height="26" rx="6" fill="var(--brand)" />
+          <path
+            d="M7 5v15h7a4 4 0 0 0 0-8H7h6a3 3 0 0 0 0-6H7"
+            fill="none"
+            stroke="var(--paper)"
+            stroke-width="2.2"
+            stroke-linejoin="round"
+          /></svg
+        >Boof<i></i><strong>Painter</strong>
+      </div>
+      <div class="stamp">Design preview <span aria-hidden="true">·</span> Offline sample</div>
+    </header>
+    <main id="root"></main>
+    <noscript
+      >Enable JavaScript to explore this self-contained example. The development plan also describes
+      the interactions in experience.md.</noscript
+    >
+    <script>
+      "use strict";
+      const root = document.getElementById("root");
+      const shapes = {
+        web: "M3 5h18v14H3z M3 9h18 M6 7h1",
+        server: "M3 4h18v6H3z M3 14h18v6H3z M6 7h1 M6 17h1",
+        runner: "M4 4h16v16H4z M8 9l3 3-3 3 M13 15h3",
+        heart: "m3 7 9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4",
+        next: "m9 6 6 6-6 6",
+        left: "M20 12H4 M10 6l-6 6 6 6",
+        close: "M6 6l12 12M6 18 18 6",
+        compare: "M3 7h17l-3-3 M21 17H4l3 3",
+        map: "M3 4h6v6H3z M15 14h6v6h-6z M9 7h9v7",
+        files: "M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h4",
+        list: "M4 6h1 M4 12h1 M4 18h1 M9 6h11 M9 12h11 M9 18h11",
+        impact: "M12 12h8 M4 6h6v12H4 M10 12H4 M18 9l3 3-3 3",
+        change: "M6 4v16 M6 13c0-6 12 1 12-9 M3 5h6 M15 5h6",
+        arrow: "M3 12h18 M15 7l6 5-6 5",
+      };
+      const icon = (key, size = 17) =>
+        `<svg aria-hidden="true" focusable="false" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${shapes[key]}"/></svg>`;
+      // This is an authored, offline walkthrough. All markup and labels below are fixed examples.
+      const UI = "packages/facedisk/ui/src/",
+        API = "packages/heart-server/src/",
+        RUN = "packages/runner/src/",
+        CORE = "packages/heart/src/";
+      const parts = {
+        web: {
+          name: "Web UI",
+          kind: "Browser app",
+          p: [21, 24, 32, 12],
+          summary:
+            "Displays task changes and receives live updates. The browser uses the server’s project API.",
+          items: [
+            [
+              "Changes panel",
+              "Select a task or one changed file.",
+              UI + "components/ChangesPanel.tsx:167, 216",
+              "api.getTaskDiff",
+              "requests",
+            ],
+            [
+              "HTTP client",
+              "Build a relative route and request a diff.",
+              UI + "api.ts:246–249",
+              "getTaskDiff",
+              "requests",
+            ],
+            [
+              "Live updates",
+              "Open a shared event stream for this tab.",
+              UI + "useLive.ts:59–60",
+              "connectEventStream",
+              "requests",
+              "stream",
+            ],
+          ],
+        },
+        server: {
+          name: "Heart Server",
+          kind: "API service",
+          p: [79, 24, 32, 37],
+          summary:
+            "Mounts the versioned API, checks access and dispatches operations to project services.",
+          items: [
+            [
+              "Task operations",
+              "Declare the GET route and its required scope.",
+              API + "api/ops/tasks.ts:233–262",
+              "tasks.diff",
+              "requests",
+            ],
+            [
+              "Project service",
+              "Choose the task base and check live worktree access.",
+              API + "api/services/service.ts:679–751",
+              "ProjectService.taskDiff",
+              "diff",
+            ],
+            [
+              "Event stream",
+              "Check scope and stream state changes to subscribers.",
+              API + "server/app.ts:623, 655",
+              "streamSSE",
+              "requests",
+              "stream",
+            ],
+          ],
+        },
+        runner: {
+          name: "Runner",
+          kind: "Task engine",
+          p: [79, 76, 32, 62],
+          summary:
+            "Manages task execution, opens the task store and provides worktree verification helpers.",
+          items: [
+            [
+              "Task engine",
+              "Create a task store for the selected project.",
+              RUN + "engine.ts:196",
+              "new TaskStore",
+              "store",
+            ],
+            [
+              "Worktree records",
+              "Load the managed worktree identity.",
+              RUN + "worktree.ts:224",
+              "loadWorktreeRecord",
+              "worktree",
+            ],
+            [
+              "Worktree Git",
+              "Run checked operations in a managed worktree.",
+              RUN + "worktree.ts:748",
+              "checkedWorktreeGit",
+              "worktree",
+              "git",
+            ],
+            [
+              "Record verifier",
+              "Validate the loaded record and the managed path.",
+              RUN + "worktree.ts:651",
+              "verifyWorktreeRecord",
+              "worktree",
+            ],
+          ],
+        },
+        heart: {
+          name: "Heart",
+          kind: "Core library",
+          p: [21, 76, 32, 87],
+          summary:
+            "Provides task storage and local Git operations, including the logic for comparing a task with its base.",
+          items: [
+            [
+              "Task diff",
+              "Compare a task branch with its base and bound the patch.",
+              CORE + "task-diff.ts:188",
+              "taskDiff",
+              "diff",
+            ],
+            [
+              "Git utilities",
+              "Run Git through the shared helper.",
+              CORE + "git.ts:451",
+              "git",
+              "diff",
+            ],
+            [
+              "Task store",
+              "Handle project task records.",
+              CORE + "store.ts:337",
+              "TaskStore",
+              "store",
+            ],
+          ],
+        },
+      };
+      const names = Object.keys(parts),
+        label = (k) => parts[k].name;
+      const links = {
+        requests: {
+          a: "web",
+          b: "server",
+          p: [50, 24, 32, 24.5],
+          short: "HTTP + SSE",
+          events: [
+            {
+              key: "get",
+              name: "Get task changes",
+              kind: "HTTP",
+              route: "GET /api/v1/projects/{projectId}/tasks/{taskId}/diff",
+              trace: [
+                "The Changes panel asks for the task diff or a selected file’s patch.",
+                "The client calls <code>api.getTaskDiff</code>. Its relative URL uses the application base.",
+                "The server checks project access and <code>tasks:read</code>. The <code>tasks.diff</code> handler awaits <code>requireProject</code>, then calls <code>ProjectService.taskDiff</code>.",
+              ],
+              result:
+                "The request names a project and task. The UI can supply a file path. The response includes base, head, files, counts, commits and an optional patch.",
+              limit:
+                "A missing branch can return 404 branch_not_found. A large diff can keep the file list and omit the patch with truncated=true. A 401 can trigger one retry if the credential changes. Actual traffic and latency are unknown.",
+              refs: [
+                ["Open the diff or select a file", UI + "components/ChangesPanel.tsx:167, 216"],
+                ["Build and send the request", UI + "api.ts:106–125, 149–151, 246–249"],
+                ["Mount operations under /api/v1", API + "server/app.ts:353–354, 835"],
+                ["Declare the operation and access rule", API + "api/ops/tasks.ts:233–262"],
+                ["Resolve the service type", API + "api/ops/common.ts:46"],
+                ["Handle branch and worktree access", API + "api/services/service.ts:679–751"],
+                ["Define the result", API + "api/schemas.ts:428–461"],
+              ],
+              tests: [
+                [
+                  "Response, missing branch and large patch",
+                  API + "server/task-diff.test.ts:85, 128, 191",
+                ],
+              ],
+            },
+            {
+              key: "stream",
+              name: "Follow live updates",
+              kind: "SSE",
+              route: "GET /api/v1/events",
+              trace: [
+                "The Web UI opens a single subscription for the tab with <code>connectEventStream</code>.",
+                "Heart Server requires <code>tasks:read</code> and starts a stream.",
+                "Updates flow back to the browser on that connection. The client can reconnect with backoff.",
+              ],
+              result:
+                "The browser initiates the connection. Server-sent events travel in the opposite direction. They do not require a separate callback route.",
+              limit:
+                "The code describes reconnect behavior. Delivery in a particular session and missed events remain unknown.",
+              refs: [
+                ["Set the URL and connect", UI + "useLive.ts:7, 59–60"],
+                ["Read events using fetch", UI + "sse.ts:56, 123–125, 159"],
+                ["Authorize and send events", API + "server/app.ts:623, 655, 729"],
+              ],
+            },
+          ],
+        },
+        worktree: {
+          a: "server",
+          b: "runner",
+          p: [79, 50, 32, 49.5],
+          short: "2 calls",
+          events: [
+            {
+              key: "record",
+              name: "Load worktree identity",
+              kind: "Call",
+              route: "loadWorktreeRecord(root, id, directory)",
+              trace: [
+                "The service locates the configured task worktree.",
+                "A runner helper reads its managed record.",
+              ],
+              result: "The record identifies the task’s worktree before live data is considered.",
+              limit:
+                "A missing or invalid record can prevent live inspection. This is a local library dependency.",
+              refs: [
+                ["Call from the project service", API + "api/services/service.ts:703"],
+                ["Load the runner record", RUN + "worktree.ts:224"],
+              ],
+            },
+            {
+              key: "git",
+              name: "Check worktree Git access",
+              kind: "Call",
+              route: "checkedWorktreeGit(record, args)",
+              trace: [
+                "Heart Server builds a callback for verified live Git reads.",
+                "Runner checks the worktree and runs the requested operation.",
+              ],
+              result: "The caller receives the checked Git result for the task’s live files.",
+              limit:
+                "Only the live worktree path uses this callback. There is no evidence here of a remote service call.",
+              refs: [
+                ["Supply the verified callback", API + "api/services/service.ts:718"],
+                ["Verify and run Git", RUN + "worktree.ts:748"],
+              ],
+            },
+          ],
+        },
+        diff: {
+          a: "server",
+          b: "heart",
+          p: [50, 50, 81, 62],
+          short: "Diff call",
+          events: [
+            {
+              key: "taskDiff",
+              name: "Calculate task changes",
+              kind: "Call",
+              route: "taskDiff(options)",
+              trace: [
+                "The service passes the task ID, comparison base and permitted worktree context.",
+                "Heart resolves the branch and computes the change set with Git.",
+              ],
+              result:
+                "The service receives changed files, statistics, commits and any included patch.",
+              limit:
+                "A missing branch raises an error. A truncated patch can still provide changed filenames.",
+              refs: [
+                ["Invoke the library function", API + "api/services/service.ts:730"],
+                ["Resolve branch and base", CORE + "task-diff.ts:188–216"],
+              ],
+            },
+          ],
+        },
+        store: {
+          a: "runner",
+          b: "heart",
+          p: [50, 76, 32, 74.5],
+          short: "Constructor",
+          events: [
+            {
+              key: "newStore",
+              name: "Open the task store",
+              kind: "Call",
+              route: "new TaskStore(projectDirectory)",
+              trace: [
+                "Runner resolves the task’s project directory.",
+                "Runner creates an instance of Heart’s TaskStore.",
+              ],
+              result: "The constructor returns a local store object.",
+              limit:
+                "The constructor alone does not establish a read or a write to any particular task.",
+              refs: [
+                ["Construct a project store", RUN + "engine.ts:196"],
+                ["Define the class", CORE + "store.ts:337"],
+              ],
+            },
+          ],
+        },
+      };
+      const items = Object.entries(links);
+      const connects = (a, b) => items.find(([, e]) => e.a === a && e.b === b)?.[0];
+      const other = (e, k) => (e.a === k ? e.b : e.a);
+      const edgeName = (id) => label(links[id].a) + " → " + label(links[id].b);
+      const xy = (p) => `--x:${p[0]}%;--y:${p[1]}%;--nx:${p[2]}%;--ny:${p[3]}%`;
+      const start = {
+        inside: null,
+        mode: "map",
+        services: false,
+        panel: null,
+        id: null,
+        op: 0,
+        a: "web",
+        b: "server",
+        task: false,
+        depth: 0,
+      };
+      let state = { ...start },
+        lastTrigger = null;
+      const button = (act, txt, cls = "", attrs = "") =>
+        `<button type="button" data-do="${act}" class="${cls}" ${attrs}>${txt}</button>`;
+      const row = (act, title, sub, action = "Open", active = false) =>
+        button(
+          act,
+          `<span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span><span class="action">${action}</span>`,
+          "row" + (active ? " selected" : ""),
+        );
+      const block = (title, body) => `<section class="group"><h3>${title}</h3>${body}</section>`;
+      const refs = (list) =>
+        list
+          .map(
+            ([what, where]) =>
+              `<div class="loc"><strong>${what}</strong><code>${where}</code></div>`,
+          )
+          .join("");
+      const chosenEdge = (id) => state.panel === "edge" && state.id === id;
+      function selected(k) {
+        if (state.panel === "pair") return state.a === k || state.b === k;
+        if (state.panel === "impact") return state.id === k;
+        return state.panel === "edge" && [links[state.id].a, links[state.id].b].includes(k);
+      }
+      function edgeRow(id) {
+        const e = links[id];
+        return row(
+          "edge:" + id,
+          edgeName(id),
+          e.events.map((ev) => ev.name).join(" · "),
+          "Details",
+          chosenEdge(id),
+        );
+      }
+      function nodeRow(k) {
+        return row("inside:" + k, label(k), parts[k].kind, "Inside", selected(k));
+      }
+      function map() {
+        return `<div class="canvas" role="group" aria-label="Four project boundaries and four directional connections">
+   <svg aria-hidden="true" id="lines"></svg>
+   ${names
+     .map((k) => {
+       const n = parts[k];
+       return button(
+         "inside:" + k,
+         `<span class="glyph">${icon(k, 22)}</span><span class="content"><b>${n.name}</b> <small>${n.kind}</small><span class="visually-hidden"> Open inside</span></span><span class="chev">${icon("next")}</span>`,
+         "node" + (selected(k) ? " selected" : ""),
+         `data-node="${k}" style="${xy(n.p)}"`,
+       );
+     })
+     .join("")}
+   ${items
+     .map(([id, e]) => {
+       const changed = state.task && id === "requests";
+       return button(
+         "edge:" + id,
+         `<small>${changed ? "Changed" : e.short}</small> Details <span class="visually-hidden">from ${label(e.a)} to ${label(e.b)}, ${e.events.length} ${e.events.length === 1 ? "interaction" : "interactions"}</span>`,
+         "edge" + (chosenEdge(id) ? " selected" : "") + (changed ? " changed" : ""),
+         `style="${xy(e.p)}" data-id="${id}"`,
+       );
+     })
+     .join("")}
+  </div>`;
+      }
+      function draw() {
+        const paper = document.querySelector(".canvas");
+        if (!paper) return;
+        const box = paper.getBoundingClientRect(),
+          narrow = box.width <= 575;
+        if (!box.width || !box.height) return;
+        function rect(el) {
+          const b = el.getBoundingClientRect();
+          return {
+            x: b.left + b.width / 2 - box.left,
+            y: b.top + b.height / 2 - box.top,
+            w: b.width / 2,
+            h: b.height / 2,
+          };
+        }
+        function end(n, t, gap) {
+          const dx = t.x - n.x,
+            dy = t.y - n.y;
+          const scale =
+            Math.min(n.w / Math.max(0.0001, Math.abs(dx)), n.h / Math.max(0.0001, Math.abs(dy))) +
+            gap / Math.hypot(dx, dy);
+          return [n.x + dx * scale, n.y + dy * scale];
+        }
+        const svg = document.getElementById("lines");
+        svg.innerHTML = items
+          .map(([id, e]) => {
+            const a = rect(paper.querySelector('[data-node="' + e.a + '"]')),
+              b = rect(paper.querySelector('[data-node="' + e.b + '"]'));
+            const middle = rect(paper.querySelector('[data-id="' + id + '"]'));
+            const on = chosenEdge(id),
+              changed = state.task && id === "requests";
+            const d =
+              narrow && id === "diff"
+                ? `M${a.x + a.w + 2} ${a.y} H${middle.x} V${b.y} H${b.x + b.w + 5}`
+                : `M${end(a, b, 2)} L${end(b, a, 5)}`;
+            const paint = changed ? "var(--warn)" : on ? "var(--brand)" : "var(--stroke)";
+            return `<defs><marker id="tip-${id}" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1L11 6 1 11Z" fill="${paint}"/></marker></defs><path class="wire${on ? " active" : ""}${changed ? " changed" : ""}" d="${d}" marker-end="url(#tip-${id})"/><path class="hit" d="${d}" data-do="edge:${id}"/>`;
+          })
+          .join("");
+      }
+      function list() {
+        return `<div class="stack listbody">${block("Project boundaries", `<div class="twocol">${names.map(nodeRow).join("")}</div>`)}${block("Directed connections", items.map(([id]) => edgeRow(id)).join(""))}</div>`;
+      }
+      const calls = {
+        web: [
+          0,
+          1,
+          "Get task changes",
+          "api.getTaskDiff(projectId, taskId, options)",
+          "The Changes panel asks for the whole diff first. Selecting a file with no cached patch can trigger another call with the path option.",
+          UI + "components/ChangesPanel.tsx:167, 216",
+          UI + "api.ts:246–249",
+        ],
+        server: [
+          0,
+          1,
+          "Dispatch the task request",
+          "svc.taskDiff(taskId, opts)",
+          "The handler awaits requireProject. Its declared return type identifies ProjectService as the method target. This tells us the intended type. It cannot certify a particular runtime instance.",
+          API + "api/ops/tasks.ts:259–260",
+          API + "api/services/service.ts:679",
+        ],
+        runner: [
+          1,
+          3,
+          "Verify a worktree record",
+          "await verifyWorktreeRecord(wt)",
+          "After loading a record, the runner verifies its identity before returning it. The existing loader can also upgrade an older record. A read-only map must avoid that write.",
+          RUN + "worktree.ts:224–250",
+          RUN + "worktree.ts:651",
+        ],
+        heart: [
+          0,
+          1,
+          "Read the task history",
+          "git(workingDir, args)",
+          "Heart uses the shared Git helper to compute a merge base when needed and to request the commit log. The task diff can include additional local file changes.",
+          CORE + "task-diff.ts:208, 351",
+          CORE + "git.ts:451",
+        ],
+      };
+      function callInfo() {
+        const k = state.inside,
+          [a, b, name, code, why, caller, target] = calls[k];
+        const from = parts[k].items[a][0],
+          to = parts[k].items[b][0];
+        return [
+          from + " → " + to,
+          `<div class="tag">Internal call</div><h3>${name}</h3><code class="path">${code}</code><p>${why}</p>
+        ${block(
+          "Source evidence",
+          refs([
+            ["Caller · " + from, caller],
+            ["Target · " + to, target],
+          ]),
+        )}
+        ${block("Inspect the endpoints", row("module:" + a, from, "Caller") + row("module:" + b, to, "Target"))}`,
+        ];
+      }
+      function subgraph(k) {
+        const n = parts[k],
+          [a, b] = calls[k],
+          from = n.items[a][0],
+          to = n.items[b][0];
+        const tile = (i) =>
+          button(
+            "module:" + i,
+            icon(k, 20) + `<span><b>${n.items[i][0]}</b><small>Inspect</small></span>`,
+            "subnode" + (state.panel === "module" && state.id === String(i) ? " selected" : ""),
+          );
+        const detail = button(
+          "internal",
+          `<span>Details</span><span class="visually-hidden"> from ${from} to ${to}</span>`,
+          "subedge" + (state.panel === "internal" ? " selected" : ""),
+        );
+        const entries = n.items
+          .map((it, i) =>
+            state.mode === "map" && (i === a || i === b)
+              ? ""
+              : row(
+                  "module:" + i,
+                  it[0],
+                  it[1],
+                  "Inspect",
+                  state.panel === "module" && state.id === String(i),
+                ),
+          )
+          .join("");
+        const mini =
+          state.mode === "map"
+            ? `<div class="subgraph">${tile(a)}${detail}${tile(b)}</div>`
+            : row(
+                "internal",
+                from + " → " + to,
+                "Internal call",
+                "Details",
+                state.panel === "internal",
+              );
+        return block("Inside this component", mini + entries);
+      }
+      function inside(k) {
+        const n = parts[k];
+        const incoming = items.filter(([, e]) => e.b === k),
+          outgoing = items.filter(([, e]) => e.a === k);
+        const edges = (arr) =>
+          arr.length
+            ? arr.map(([id]) => edgeRow(id)).join("")
+            : "<p class='meta'>None in this sample.</p>";
+        return `<div class="stack inner"><div class="line"><h2>${n.name}</h2><div class="cluster">${button("impact:" + k, icon("impact") + "Impact")}${button("pair:" + k, icon("compare") + "Compare with…")}</div></div><p>${n.summary}</p>
+ ${subgraph(k)}
+ ${block("Incoming connections", edges(incoming))}
+ ${block("Outgoing connections", edges(outgoing))}
+ </div>`;
+      }
+      function moduleInfo(i) {
+        const n = parts[state.inside],
+          [title, desc, where, symbol, edge, key] = n.items[i];
+        const e = links[edge],
+          peer = other(e, state.inside);
+        const index = key ? e.events.findIndex((ev) => ev.key === key) : 0;
+        return [
+          title,
+          `<p>${desc}</p><code class="path">${symbol}</code>${block("Definition or call site", refs([[n.name, where]]))}${block("Related connection", row("edge:" + edge + ":" + index, edgeName(edge), e.events[index].name, "Details"))}${nodeRow(peer)}`,
+        ];
+      }
+      function connection(id) {
+        const e = links[id],
+          v = e.events[state.op];
+        const changes =
+          state.task && v.key === "get"
+            ? `<div class="flag">Simulated update · The response gains an optional <code>comparisonReason</code> field. ${button("task", "Inspect change", "bare quiet")}</div>`
+            : "";
+        return [
+          edgeName(id),
+          `
+ ${e.events.length > 1 ? block("Choose an interaction", e.events.map((ev, i) => button("operation:" + i, `<span><b>${ev.name}</b></span><span class="action">${ev.kind}</span>`, "row", `aria-pressed="${i === state.op}"`)).join("")) : `<h3>${v.name}</h3>`}
+ <code class="path">${v.route}</code>
+ ${changes}
+ <ol class="trace">${v.trace.map((item) => `<li>${item}</li>`).join("")}</ol>
+ ${block("What crosses the boundary", "<p>" + v.result + "</p>")}
+ ${block("Limits and failure cases", "<p>" + v.limit + "</p>")}
+ <details><summary>Source evidence (${v.refs.length})</summary>${refs(v.refs)}</details>
+ ${v.tests ? `<details><summary>Related tests</summary>${refs(v.tests)}<p class="meta">These locations exercise the route. No test run is inferred.</p></details>` : ""}
+ <div class="cluster">${button("pair:" + e.a + ":" + e.b, icon("compare") + "Compare these two")}${button("impact:" + e.b, icon("impact") + "Impact on callers")}</div>
+ ${block("Open either end", nodeRow(e.a) + nodeRow(e.b))}`,
+        ];
+      }
+      function walk(a, b) {
+        const paths = [];
+        function visit(current, seen, chain) {
+          if (current === b) {
+            paths.push(chain);
+            return;
+          }
+          for (const [id, e] of items)
+            if (e.a === current && !seen.includes(e.b)) visit(e.b, [...seen, e.b], [...chain, id]);
+        }
+        visit(a, [a], []);
+        return paths.sort((l, r) => l.length - r.length);
+      }
+      function pair() {
+        const { a, b } = state;
+        const pick = (k, name, other) =>
+          `<label>${name}<select data-pick="${k}">${names.map((id) => `<option value="${id}" ${state[k] === id ? "selected" : ""} ${other === id ? "disabled" : ""}>${label(id)}</option>`).join("")}</select></label>`;
+        const direct = (from, to) => {
+          const id = connects(from, to);
+          return block(
+            label(from) + " → " + label(to),
+            id
+              ? row(
+                  "edge:" + id,
+                  links[id].events.map((ev) => ev.name).join(" · "),
+                  "Direct in this sample",
+                  "Details",
+                )
+              : "<p class='meta'>No direct link in this sample.</p>",
+          );
+        };
+        const via = [...walk(a, b), ...walk(b, a)].filter((path) => path.length > 1);
+        const shared = names.filter((k) => connects(a, k) && connects(b, k));
+        return [
+          "Compare systems",
+          `<div class="picks">${pick("a", "First", b)}${button("swap", icon("compare"), "", 'aria-label="Swap systems"')}${pick("b", "Second", a)}</div>
+ ${direct(a, b)}${direct(b, a)}
+ ${block("Via other systems", via.length ? `<p class="meta">Structural paths only. Each hop has its own evidence.</p>${via.map((path) => `<div class="group">${path.map(edgeRow).join("")}</div>`).join("")}` : "<p class='meta'>No indirect path in this sample.</p>")}
+ ${block("Shared dependencies", shared.length ? shared.map((k) => `<p>Both use <b>${label(k)}</b>.</p>${edgeRow(connects(a, k))}${edgeRow(connects(b, k))}`).join("") : "<p class='meta'>None in this sample.</p>")}
+ ${block("Gaps", "<p>This curated example omits other packages and connections. Absence here cannot prove that a dependency is missing in Boof.</p>")}
+ ${button("coverage", "See coverage")}`,
+        ];
+      }
+      function impact(k) {
+        const direct = items.filter(([, e]) => e.b === k);
+        const indirect = names.filter((n) => n !== k && !connects(n, k) && walk(n, k).length);
+        return [
+          "Impact on callers",
+          `<p>Review callers of <strong>${label(k)}</strong> first. These component-level paths suggest where to look. They cannot establish that a specific change breaks a caller.</p>
+ ${block("Direct callers", direct.length ? direct.map(([id]) => edgeRow(id)).join("") : "<p class='meta'>None in this sample.</p>")}
+ ${block("Indirect consumers", indirect.length ? indirect.map((n) => row("pair:" + n + ":" + k, label(n), "Shortest path · " + walk(n, k)[0].length + " hops", "Trace")).join("") : "<p class='meta'>None in this sample.</p>")}
+ ${k === "server" || k === "heart" ? block("Task diff review", row("edge:requests", "Web UI · Get task changes", "Inspect the handler and related tests", "Details")) : ""}
+ ${button("inside:" + k, "Inside " + label(k))}`,
+        ];
+      }
+      function task() {
+        return [
+          "Task changes",
+          `<span class="flag">Simulated task · No branch was read</span><p>A developer wants to explain how the diff base was chosen. The example adds one optional field to the existing response.</p>
+ ${block("Before · sample base", '<code class="path">TaskDiff { base, head, files, … }</code>')}
+ ${block("After · example change", '<code class="path">TaskDiff { base, head, files, …,<br> comparisonReason?: string }</code>')}
+ ${block("Changed connection", edgeRow("requests"))}
+ ${block(
+   "Review targets",
+   refs([
+     ["Confirm the response shape", API + "api/schemas.ts:428"],
+     ["Check whether a field is optional in the UI", UI + "api.ts:246"],
+     ["Exercise an old response without the field", API + "server/task-diff.test.ts:85"],
+   ]),
+ )}
+ <p class="meta">These are real baseline locations. The added field is fictional. An actual review would show the task’s branch, commit IDs, provenance and separate live-file markers.</p>
+ ${button("impact:server", "Inspect callers")}${button("checkout", "Return to project sample")}`,
+        ];
+      }
+      // A deliberately small file index. Counts only describe the links below.
+      const servicesPath = API + "api/services/";
+      const files = {
+        service: [servicesPath + "service.ts", "ProjectService · TaskService", "server"],
+        plan: [servicesPath + "plan-service.ts", "PlanService", "server"],
+        doctor: [servicesPath + "doctor.ts", "DoctorCheck · gitCheck", "server"],
+        models: [servicesPath + "model-details.ts", "buildModelDetails", "server"],
+        changes: [UI + "components/ChangesPanel.tsx", "Changes panel", "web"],
+        client: [UI + "api.ts", "api.getTaskDiff", "web"],
+        live: [UI + "useLive.ts", "useLive", "web"],
+        stream: [UI + "sse.ts", "connectEventStream", "web"],
+        tasks: [API + "api/ops/tasks.ts", "tasks.diff", "server"],
+        app: [API + "server/app.ts", "createApp", "server"],
+        admin: [API + "api/ops/admin.ts", "Model details handler", "server"],
+        engine: [RUN + "engine.ts", "Task engine", "runner"],
+        record: [RUN + "worktree.ts", "Worktree verification", "runner"],
+        compare: [CORE + "task-diff.ts", "taskDiff", "heart"],
+        git: [CORE + "git.ts", "git", "heart"],
+        store: [CORE + "store.ts", "TaskStore", "heart"],
+      };
+      const fileKeys = Object.keys(files);
+      const filename = (k) => files[k][0].split("/").pop();
+      const codeService = (k) => files[k][0].startsWith(servicesPath);
+      const fileLinks = [
+        [
+          "service",
+          "doctor",
+          "Mixed import",
+          "22–28",
+          "11, 22, 30, 46, 107",
+          "The service imports gitCheck, poolCheck and writableDirCheck as values. DoctorCheck and ToolReadiness are type bindings. This import alone does not establish a call.",
+        ],
+        [
+          "service",
+          "plan",
+          "Value import",
+          "120",
+          "165",
+          "ProjectService imports the PlanService class. The separate construction at service.ts:199 uses it. No network request is implied.",
+        ],
+        [
+          "plan",
+          "service",
+          "Type-only import",
+          "41",
+          "923",
+          "PlanService uses TaskService as a type. TypeScript removes this import from the executable code. This direction has no runtime call from that import.",
+        ],
+        [
+          "admin",
+          "models",
+          "Function call",
+          "266",
+          "45",
+          "The handler calls buildModelDetails. Its caller is outside the services folder and disappears in the strict service filter.",
+        ],
+        [
+          "changes",
+          "client",
+          "Function call",
+          "167, 216",
+          "246–249",
+          "The Changes panel requests a task diff and can request a particular file’s patch.",
+        ],
+        [
+          "client",
+          "tasks",
+          "HTTP GET",
+          "246–249",
+          "233–262",
+          "The browser client requests the task diff from the mounted endpoint.",
+          "edge:requests",
+        ],
+        [
+          "live",
+          "stream",
+          "Function call",
+          "59–60",
+          "123",
+          "The hook supplies a project event URL, credentials and event handlers.",
+        ],
+        [
+          "stream",
+          "app",
+          "SSE subscription",
+          "125, 159",
+          "623, 655",
+          "The stream reader sends the fetch request with the URL supplied by useLive.ts. The server delivers events in the response.",
+          "edge:requests:1",
+        ],
+        [
+          "tasks",
+          "service",
+          "Declared method target",
+          "259–260",
+          "679",
+          "The operation awaits requireProject and calls svc.taskDiff on its declared ProjectService result.",
+        ],
+        [
+          "service",
+          "compare",
+          "Function call",
+          "730",
+          "188",
+          "The project service delegates task comparison to Heart.",
+          "edge:diff",
+        ],
+        [
+          "service",
+          "record",
+          "Load record",
+          "703",
+          "224",
+          "Load the managed worktree record for a running or kept task.",
+          "edge:worktree",
+        ],
+        [
+          "service",
+          "record",
+          "Checked Git call",
+          "718",
+          "748",
+          "Use the verified worktree to obtain live file information.",
+          "edge:worktree:1",
+        ],
+        [
+          "engine",
+          "store",
+          "Constructor",
+          "196",
+          "337",
+          "The runner constructs a TaskStore.",
+          "edge:store",
+        ],
+        [
+          "record",
+          "record",
+          "Internal call",
+          "224–250",
+          "651",
+          "The worktree loader calls the verifier in the same file.",
+        ],
+        [
+          "compare",
+          "git",
+          "Function call",
+          "208, 351",
+          "451",
+          "Heart uses the local Git helper for branch and history operations.",
+        ],
+      ];
+      const fileEdges = fileLinks.map((_, i) => i);
+      const edgeScope = () =>
+        fileEdges.filter(
+          (i) => !state.services || (codeService(fileLinks[i][0]) && codeService(fileLinks[i][1])),
+        );
+      function fileRow(k) {
+        const active = state.panel === "file" && state.id === k;
+        return row(
+          "file:" + k,
+          filename(k),
+          label(files[k][2]) + " · " + files[k][1],
+          "Inspect",
+          active,
+        );
+      }
+      function fileEdgeRow(i) {
+        const [a, b, kind] = fileLinks[i];
+        return row(
+          "filelink:" + i,
+          filename(a) + " → " + filename(b),
+          kind,
+          "Details",
+          state.panel === "filelink" && state.id === String(i),
+        );
+      }
+      function fileIndex() {
+        const kk = fileKeys.filter((k) => !state.services || codeService(k));
+        const shown = edgeScope();
+        const choice = button(
+          "services",
+          icon("server") + "Services only",
+          "",
+          "aria-pressed='" + state.services + "'",
+        );
+        const caption = state.services
+          ? "Heart Server has four production files under services/. The three arrows show imports between these files."
+          : "This sample lists selected files and links. Select a file to see both directions, or filter to the four code services.";
+        const lead = state.services ? "Service imports · 3" : "Connections · " + shown.length;
+        return `<div class="stack inner"><div class="line"><h2>Files</h2>${choice}</div><p>${caption}</p>
+  <div class="twocol">${kk.map(fileRow).join("")}</div>
+  ${block(lead, shown.map(fileEdgeRow).join(""))}
+  </div>`;
+      }
+      function fileInfo(k) {
+        const [path, symbol, owner] = files[k];
+        const picks = edgeScope(),
+          from = picks.filter((i) => fileLinks[i][0] === k),
+          to = picks.filter((i) => fileLinks[i][1] === k);
+        const hidden = fileEdges.filter(
+          (i) => !picks.includes(i) && fileLinks[i].slice(0, 2).includes(k),
+        ).length;
+        const rows = (list) =>
+          list.map(fileEdgeRow).join("") || "<p class='meta'>None in this selection.</p>";
+        return [
+          filename(k),
+          `<div class="tag">${codeService(k) ? "Code service" : "Module"} · ${label(owner)}</div><code class="path">${path}</code><p>${symbol}</p>
+  ${block("Uses · " + from.length, rows(from))}${block("Used by · " + to.length, rows(to))}
+  ${hidden ? button("reveal:" + k, "Reveal " + hidden + " hidden " + (hidden === 1 ? "connection" : "connections")) : ""}
+  ${button("inside:" + owner, "Inside " + label(owner))}`,
+        ];
+      }
+      function fileLinkInfo(i) {
+        const [a, b, kind, at, there, why, action] = fileLinks[i];
+        const reverse = edgeScope().find(
+          (j) => j !== Number(i) && fileLinks[j][0] === b && fileLinks[j][1] === a,
+        );
+        return [
+          filename(a) + " → " + filename(b),
+          `<div class="tag">${kind}</div><p>${why}</p>
+  ${block(
+    "Source evidence",
+    refs([
+      ["From", files[a][0] + ":" + at],
+      ["To", files[b][0] + ":" + there],
+    ]),
+  )}
+  ${action ? button(action, "Trace this connection") : ""}
+  ${reverse !== undefined ? block("Other direction", fileEdgeRow(reverse)) : ""}
+  ${block("Inspect the files", fileRow(a) + (a !== b ? fileRow(b) : ""))}`,
+        ];
+      }
+      function coverage() {
+        return [
+          "Sample coverage",
+          `<p>This offline design exercise uses four selected parts of Boof at <code>86dba9a</code>. It reads no files and contacts no server.</p>
+ ${block("Included", "<p>Four external bundles with six interactions, four internal calls and thirteen component entries. Files adds a curated index of sixteen files with fifteen example links, including three service imports. The HTTP example includes a test reference. Source references are relative to the reviewed checkout.</p>")}
+ ${block("Outside this example", "<p>Other packages, all unlisted callers, deployed configuration and runtime activity. The task example is fictional. Absence here cannot rule out a relationship.</p>")}
+ ${block("In the product", "<p>Report file counts, unrecognized languages, unresolved destinations, limits, and when each source was checked. Every unknown should explain what is missing.</p>")}
+ ${button("edge:requests", "Trace a real request")}${button("pair:server:runner", "Find a shared dependency")}`,
+        ];
+      }
+      function inspector() {
+        const screens = {
+          edge: () => connection(state.id),
+          internal: callInfo,
+          file: () => fileInfo(state.id),
+          filelink: () => fileLinkInfo(state.id),
+          module: () => moduleInfo(state.id),
+          pair,
+          coverage,
+          impact: () => impact(state.id),
+          task,
+        };
+        const [title, content] = screens[state.panel]();
+        return `<aside id="inspector" aria-labelledby="inspector-title"><div class="sectionhead"><h2 id="inspector-title" tabindex="-1">${title}</h2>${button("close", icon("close", 21), "bare", 'aria-label="Close details"')}</div><div class="stack inspector">${content}</div></aside>`;
+      }
+      function render() {
+        const { inside: k, panel, mode, task: changed } = state;
+        const info =
+          mode === "files"
+            ? "Selected links only. Counts describe the current filter."
+            : k
+              ? "Select an entry to see its source or inspect a boundary connection."
+              : "Open a component to see inside. Choose Details to trace a connection.";
+        const tabs = ["map", "list", "files"]
+          .map((m) =>
+            button(
+              "view:" + m,
+              icon(m) + (m === "map" ? "Map" : m === "files" ? "Files" : "List"),
+              "",
+              `aria-pressed="${m === mode}"`,
+            ),
+          )
+          .join("");
+        const crumb =
+          mode === "files"
+            ? button("home", "Project", "bare") + icon("next") + "<span>Files</span>"
+            : k
+              ? button("home", "Project", "bare") + icon("next") + `<span>${label(k)}</span>`
+              : "<span>Project</span>";
+        const stamp =
+          mode === "files"
+            ? `<span class="meta">${state.services ? 4 : fileKeys.length} files · ${edgeScope().length} connections</span>`
+            : changed
+              ? button("checkout", "End simulation", "quiet")
+              : k
+                ? `<span class="meta">${parts[k].items.length} entries · 1 internal call</span>`
+                : '<span class="meta">4 components · 4 connections</span>';
+        root.innerHTML = `<div class="tool">
+ <div class="titleblock"><h1 id="page-title" tabindex="-1">Project map</h1><p>${changed ? "<span class='flag'>Simulated task · 1 changed connection</span>" : "Boof · Selected relationships at <code>86dba9a</code>"}</p></div>
+ <div class="cluster">
+ <div class="segment" role="group" aria-label="Project view">${tabs}</div>
+ ${button("pair", icon("compare") + "Compare", panel === "pair" ? "selected" : "")}
+ ${button("task", icon("change") + "Example task", changed ? "selected" : "")}
+ ${button("coverage", "Coverage", panel === "coverage" ? "selected" : "")}
+ </div></div>
+ <div class="surface${panel ? " open" : ""}">
+ <div class="workspace" id="explore" tabindex="-1">
+ <div class="trail"><div class="line">${state.depth ? button("back", icon("left") + "Back", "bare quiet") : ""}${crumb}</div>${stamp}</div>
+ ${mode === "files" ? fileIndex() : k ? inside(k) : mode === "map" ? map() : list()}
+ <div class="legend"><span>${icon("arrow", 20)} ${mode === "files" ? "Source to target" : "Caller to dependency"}</span><span>${info}</span></div>
+ </div>${panel ? inspector() : ""}</div>
+ <footer class="meta"><span>Curated example · No repository access</span><span>${panel ? "Escape closes details" : mode === "files" ? "Open a file to see its connections" : "Every connection is also available in List"}</span></footer>`;
+        draw();
+        if (resizer) {
+          resizer.disconnect();
+          const c = document.querySelector(".canvas");
+          if (c) resizer.observe(c);
+        }
+      }
+      const resizer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(draw);
+      const findTrigger = (act) =>
+        Array.from(document.querySelectorAll("button[data-do]")).find(
+          (el) => el.dataset.do === act,
+        );
+      function focusUI(action) {
+        const target =
+          (action && findTrigger(action)) ||
+          document.getElementById(state.panel ? "inspector-title" : "page-title");
+        target?.focus({ preventScroll: true });
+        if (target) {
+          const r = target.getBoundingClientRect();
+          if (r.top < 0 || r.bottom > innerHeight) target.scrollIntoView({ block: "start" });
+          else if (state.panel && !action && innerWidth <= 1010)
+            document.querySelector("aside").scrollIntoView({ block: "start" });
+        }
+      }
+      let localOnly = false,
+        states = [];
+      try {
+        history.replaceState({ preview: true, state }, "");
+      } catch {
+        localOnly = true;
+      }
+      function go(changes, trigger, keepFocus = false, replace = false) {
+        const previous = { ...state };
+        const next = { ...previous, ...changes, depth: previous.depth + (replace ? 0 : 1) };
+        const historyItem = { preview: true, state: next };
+        if (!replace) {
+          states.length = previous.depth;
+          states.push({ state: previous, focus: trigger });
+        }
+        try {
+          if (!localOnly) {
+            if (!replace)
+              history.replaceState({ preview: true, state: previous, focus: trigger }, "");
+            if (replace) history.replaceState(historyItem, "");
+            else history.pushState(historyItem, "");
+          }
+        } catch {
+          localOnly = true;
+        }
+        if (!state.panel && next.panel) lastTrigger = trigger;
+        state = next;
+        render();
+        focusUI(keepFocus ? trigger : null);
+      }
+      function back() {
+        if (!state.depth) return;
+        if (localOnly) {
+          const item = states.pop();
+          if (item) {
+            state = item.state;
+            render();
+            focusUI(item.focus);
+          }
+        } else history.back();
+      }
+      function closePanel() {
+        if (!state.panel) return;
+        if (
+          states[state.depth - 1] &&
+          !states[state.depth - 1].state.panel &&
+          states[state.depth - 1].state.task === state.task
+        ) {
+          back();
+          return;
+        }
+        go({ panel: null, id: null }, lastTrigger, true, true);
+      }
+      addEventListener("popstate", (e) => {
+        if (e.state?.preview) {
+          state = e.state.state;
+          render();
+          focusUI(e.state.focus);
+        }
+      });
+      addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.panel) {
+          e.preventDefault();
+          closePanel();
+        }
+      });
+      root.addEventListener("change", (e) => {
+        const k = e.target.dataset.pick;
+        if (!k || !names.includes(e.target.value)) return;
+        go({ [k]: e.target.value }, null, false, true);
+        document.querySelector('[data-pick="' + k + '"]').focus();
+      });
+      root.addEventListener("click", (e) => {
+        const trigger = e.target.closest("[data-do]")?.dataset.do;
+        if (!trigger) return;
+        const [action, a, b] = trigger.split(":");
+        const clear = { panel: null, id: null, op: 0 };
+        if (action === "back") return back();
+        if (action === "close") return closePanel();
+        const exitFiles = state.mode === "files" ? { mode: "map", services: false } : {};
+        if (action === "home") return go({ ...clear, ...exitFiles, inside: null }, trigger);
+        if (action === "checkout") return go({ ...clear, task: false, inside: null }, trigger);
+        if (action === "view")
+          return go(
+            {
+              ...clear,
+              mode: a,
+              services: false,
+              ...(a === "files" ? { inside: null, task: false } : {}),
+            },
+            trigger,
+            true,
+          );
+        if (action === "services")
+          return go({ ...clear, services: !state.services }, trigger, true);
+        if (action === "file") return go({ panel: "file", id: a }, trigger);
+        if (action === "reveal") return go({ panel: "file", id: a, services: false }, trigger);
+        if (action === "filelink") return go({ panel: "filelink", id: a }, trigger);
+        if (action === "internal") return go({ panel: "internal" }, trigger);
+        if (action === "inside") return go({ ...clear, ...exitFiles, inside: a }, trigger);
+        if (action === "edge")
+          return go({ ...exitFiles, panel: "edge", id: a, op: Number(b || 0) }, trigger);
+        if (action === "operation") return go({ op: Number(a) }, trigger, true, true);
+        if (action === "module") return go({ panel: "module", id: a }, trigger);
+        if (action === "pair") {
+          const first = a || state.inside || state.a,
+            second = b || (first !== state.b ? state.b : names.find((n) => n !== first));
+          return go(
+            { ...exitFiles, panel: "pair", a: first, b: second, id: null, inside: null },
+            trigger,
+          );
+        }
+        if (action === "swap") return go({ a: state.b, b: state.a }, trigger, true, true);
+        if (action === "task")
+          return go({ ...exitFiles, panel: "task", task: true, inside: null }, trigger);
+        if (action === "impact") return go({ panel: "impact", id: a }, trigger);
+        if (action === "coverage") return go({ panel: "coverage" }, trigger);
+      });
+      render();
+    </script>
+  </body>
+</html>

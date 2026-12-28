@@ -63,6 +63,10 @@
                 "settings:read",
                 "settings:write",
                 "runner:control",
+                "painter:read",
+                "painter:refresh",
+                "painter:edit",
+                "painter:source",
                 "auth:admin",
                 "admin"
               ],
@@ -106,6 +110,15 @@
                   "forbidden_project",
                   "forbidden_trust",
                   "project_root_not_allowed",
+                  "painter_disabled",
+                  "painter_publication_missing",
+                  "painter_publication_stale",
+                  "painter_publication_invalid",
+                  "painter_evidence_stale",
+                  "painter_edit_conflict",
+                  "painter_edit_target_stale",
+                  "painter_worker_unavailable",
+                  "painter_response_too_large",
                   "origin_not_allowed",
                   "not_found",
                   "project_not_found",
@@ -1829,6 +1842,19 @@
             "required": [
               "url",
               "healthGate"
+            ],
+            "type": "object"
+          },
+          "painter": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
             ],
             "type": "object"
           },
@@ -4165,6 +4191,10 @@
                         "settings:read",
                         "settings:write",
                         "runner:control",
+                        "painter:read",
+                        "painter:refresh",
+                        "painter:edit",
+                        "painter:source",
                         "auth:admin",
                         "admin"
                       ],
@@ -9667,6 +9697,626 @@
         ],
         "x-boof-scope": "tasks:write",
         "x-mcp-tool": "boof_update_epic"
+      }
+    },
+    "/projects/{projectId}/painter": {
+      "post": {
+        "description": "Reads or refreshes a private, source-bound Painter snapshot, inspects connections and evidence, compares a task's verified committed base and head, or saves your layout and notes. Every request needs projects:read and painter:read plus project access; paint needs trusted painter:refresh, save needs trusted painter:edit, excerpts need trusted painter:source, and task comparisons need tasks:read. Task history is read from local Git objects without checkout or patch text. No model is called.",
+        "operationId": "painter.run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "description": "Project id (kebab-case).",
+              "maxLength": 200,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "request": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "status",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "follow",
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "enabled"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "paint",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "enum": [
+                              "check",
+                              "rebuild"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "view",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "cursor": {
+                            "maxLength": 4096,
+                            "type": "string"
+                          },
+                          "inside": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "enum": [
+                              "systems",
+                              "packages",
+                              "files"
+                            ],
+                            "type": "string"
+                          },
+                          "servicesOnly": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "node",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "cursor": {
+                            "maxLength": 4096,
+                            "type": "string"
+                          },
+                          "nodeId": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "section": {
+                            "enum": [
+                              "summary",
+                              "inside",
+                              "uses",
+                              "usedBy",
+                              "tests",
+                              "removed"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "nodeId",
+                          "section"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "connection",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "cursor": {
+                            "maxLength": 4096,
+                            "type": "string"
+                          },
+                          "fromId": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "relationId": {
+                            "pattern": "^r_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "toId": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "fromId",
+                          "toId"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "a": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "action": {
+                            "const": "pair",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "b": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "depth": {
+                            "maximum": 5,
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "a",
+                          "b"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "impact",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "depth": {
+                            "maximum": 10,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "nodeId": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "relationId": {
+                            "pattern": "^r_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "search",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "cursor": {
+                            "maxLength": 4096,
+                            "type": "string"
+                          },
+                          "term": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "term"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "coverage",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "evidence",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "evidenceId": {
+                            "pattern": "^v_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "excerpt": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "evidenceId"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "changes",
+                            "type": "string"
+                          },
+                          "taskId": {
+                            "description": "Task id (kebab-case).",
+                            "maxLength": 200,
+                            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "taskId"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "save",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "expectedRevision": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "patch": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "note": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 4096,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "pinned": {
+                                    "type": "boolean"
+                                  },
+                                  "scope": {
+                                    "maxLength": 128,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target": {
+                                    "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                    "type": "string"
+                                  },
+                                  "x": {
+                                    "maximum": 1000000,
+                                    "minimum": -1000000,
+                                    "type": "integer"
+                                  },
+                                  "y": {
+                                    "maximum": 1000000,
+                                    "minimum": -1000000,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "scope",
+                                  "target"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "reset": {
+                                    "const": true,
+                                    "type": "boolean"
+                                  },
+                                  "scope": {
+                                    "maxLength": 128,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target": {
+                                    "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "scope",
+                                  "target",
+                                  "reset"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "expectedRevision",
+                          "patch"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "reattach",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "expectedRevision": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "from": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          },
+                          "to": {
+                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "expectedRevision",
+                          "from",
+                          "to"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "undoReattach",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "expectedRevision": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "undo": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "edit": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "note": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 4096,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "pinned": {
+                                    "type": "boolean"
+                                  },
+                                  "scope": {
+                                    "maxLength": 128,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target": {
+                                    "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                    "type": "string"
+                                  },
+                                  "x": {
+                                    "maximum": 1000000,
+                                    "minimum": -1000000,
+                                    "type": "integer"
+                                  },
+                                  "y": {
+                                    "maximum": 1000000,
+                                    "minimum": -1000000,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "scope",
+                                  "target"
+                                ],
+                                "type": "object"
+                              },
+                              "from": {
+                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                "type": "string"
+                              },
+                              "to": {
+                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to",
+                              "edit"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "expectedRevision",
+                          "undo"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "request"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Run Painter",
+        "tags": [
+          "painter"
+        ],
+        "x-boof-scope": "painter:read",
+        "x-mcp-tool": "boof_run_painter"
       }
     },
     "/projects/{projectId}/pause": {
@@ -15756,6 +16406,18 @@
                     "description": "boof's better-ccflare client key. Write-only: stored apart from settings.json (owlish/secrets.json, mode 0600) and never returned. null removes the stored key (BOOF_OWLISH_API_KEY, when set, still wins).",
                     "writeOnly": true
                   },
+                  "painter": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ],
+                    "type": "object"
+                  },
                   "profiles": {
                     "items": {
                       "additionalProperties": false,
@@ -16912,7 +17574,7 @@
     },
     "/whoami": {
       "get": {
-        "description": "Returns the calling principal (kind, id, name, trust, scopes, projects) and basic server facts (version, auth mode, whether MCP is enabled). No input. Needs no scope; any authenticated caller may use it. No side effects.",
+        "description": "Returns the calling principal (kind, id, name, trust, scopes, projects) and basic server facts (version, auth mode, whether MCP and Painter are enabled). No input. Needs no scope; any authenticated caller may use it. No side effects.",
         "operationId": "auth.whoami",
         "parameters": [],
         "responses": {
@@ -16968,6 +17630,10 @@
                               "settings:read",
                               "settings:write",
                               "runner:control",
+                              "painter:read",
+                              "painter:refresh",
+                              "painter:edit",
+                              "painter:source",
                               "auth:admin",
                               "admin"
                             ],
@@ -17006,6 +17672,9 @@
                         "mcpEnabled": {
                           "type": "boolean"
                         },
+                        "painterEnabled": {
+                          "type": "boolean"
+                        },
                         "version": {
                           "type": "string"
                         }
@@ -17013,7 +17682,8 @@
                       "required": [
                         "version",
                         "authMode",
-                        "mcpEnabled"
+                        "mcpEnabled",
+                        "painterEnabled"
                       ],
                       "type": "object"
                     }
@@ -17222,6 +17892,42 @@
     "origin_not_allowed": {
       "description": "The Origin header names a site that is not this server: a cross-site browser request.",
       "status": 403
+    },
+    "painter_disabled": {
+      "description": "Painter is disabled by the server setting.",
+      "status": 404
+    },
+    "painter_edit_conflict": {
+      "description": "Painter edits changed; reload before saving.",
+      "status": 409
+    },
+    "painter_edit_target_stale": {
+      "description": "The Painter edit target is no longer in the current publication.",
+      "status": 409
+    },
+    "painter_evidence_stale": {
+      "description": "The evidence source changed or is no longer available.",
+      "status": 409
+    },
+    "painter_publication_invalid": {
+      "description": "The Painter publication failed its integrity check.",
+      "status": 409
+    },
+    "painter_publication_missing": {
+      "description": "No current Painter publication exists; run an authorized paint.",
+      "status": 404
+    },
+    "painter_publication_stale": {
+      "description": "The selected Painter publication is stale or expired.",
+      "status": 409
+    },
+    "painter_response_too_large": {
+      "description": "The Painter result exceeds the response limit; narrow the request.",
+      "status": 413
+    },
+    "painter_worker_unavailable": {
+      "description": "Painter analysis is temporarily unavailable; retry shortly.",
+      "status": 503
     },
     "parent_not_found": {
       "description": "The parent task does not exist in this project.",

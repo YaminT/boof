@@ -17,12 +17,14 @@ export function DoctorPage({
   pid,
   isDesktop,
   onContinue,
+  onBrowsePainter,
 }: {
   harnesses: HarnessesState;
   /** The selected project, for the Settings links; null before one exists. */
   pid: string | null;
   isDesktop?: boolean;
   onContinue: () => void;
+  onBrowsePainter?: () => void;
 }) {
   const { status, loading, failed, denied, refresh } = harnesses;
   useRecheckOnOpen(harnesses, 0);
@@ -81,6 +83,11 @@ export function DoctorPage({
         </>
       )}
       <div className="flex flex-wrap items-center gap-3">
+        {onBrowsePainter && (
+          <Button variant="outline" onClick={onBrowsePainter}>
+            Browse project map
+          </Button>
+        )}
         {ready && <Button onClick={onContinue}>Back to boof</Button>}
         <Button variant="outline" disabled={loading} onClick={refresh}>
           Check again

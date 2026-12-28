@@ -69,12 +69,14 @@ export function Rail({
   active,
   counts,
   go,
+  painterEnabled = false,
   projectMenu,
   footer,
 }: {
   active: NavKey | null;
   counts: NavCounts;
   go: (key: NavKey) => void;
+  painterEnabled?: boolean;
   projectMenu: ReactNode;
   footer: ReactNode;
 }) {
@@ -84,6 +86,9 @@ export function Rail({
       {projectMenu}
       <nav aria-label="Main" className="flex flex-col gap-0.5">
         <NavItem label="Home" active={active === "home"} onClick={() => go("home")} />
+        {painterEnabled && (
+          <NavItem label="Painter" active={active === "painter"} onClick={() => go("painter")} />
+        )}
         <NavItem label="Overview" active={active === "overview"} onClick={() => go("overview")} />
         <NavItem
           label="Tasks"

@@ -369,6 +369,24 @@ describe("worktree isolation", () => {
     );
   });
 
+  it("can verify a legacy record without upgrading or rewriting its sidecar", async () => {
+    const wtRoot = rootOf();
+    const made = { worktree: await createWorktree(repo, "legacy-read-only") };
+    const old = {
+      path: made.worktree.path,
+      branch: made.worktree.branch,
+      base: made.worktree.base,
+    };
+    const meta = join(wtRoot, ".meta", "legacy-read-only.json");
+    await mkdir(join(wtRoot, ".meta"), { recursive: true });
+    await writeFile(meta, JSON.stringify(old));
+    const original = await readFile(meta);
+    await expect(
+      loadWorktreeRecord(wtRoot, "legacy-read-only", repo, { migrateLegacy: false }),
+    ).rejects.toThrow("missing its trusted git record");
+    expect(await readFile(meta)).toEqual(original);
+  });
+
   it("untracked content counts toward the inline cap", async () => {
     const wt = await createWorktree(repo, "cap-untracked");
     await writeFile(join(wt.path, "big.txt"), "x".repeat(2000) + "\n");

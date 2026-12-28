@@ -40,6 +40,7 @@ export function useCommandActions({
   currentTask,
   resetAssistant,
   agentBlocked,
+  painterEnabled,
   mode,
 }: {
   data: AppData;
@@ -54,6 +55,7 @@ export function useCommandActions({
   resetAssistant: () => Promise<void> | void;
   /** True while no coding agent is ready. */
   agentBlocked?: boolean;
+  painterEnabled?: boolean;
   mode: "toast" | "throw";
 }): { actions: CommandAction[]; stopDialog: ReactNode } {
   const { setPref } = useTheme();
@@ -79,6 +81,7 @@ export function useCommandActions({
     currentTask,
     runnerEnabled: data.settings?.runner.enabled ?? false,
     agentBlocked: agentBlocked === true,
+    painterEnabled,
     profiles: data.settings?.profiles ?? [],
     activeProfile: data.settings?.activeProfile ?? null,
     settingsLoaded: !!data.settings,

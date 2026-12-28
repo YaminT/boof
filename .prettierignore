@@ -22,3 +22,7 @@ packages/heart-server/src/server/generated/
 # Agent scratch output
 .codex-out/
 .codex-prompts/
+
+# Playwright output
+test-results/
+playwright-report/

@@ -29,6 +29,7 @@ import {
   forgetEntry,
   gateOf,
   reachableWhileBlocked,
+  painterAllowedWithoutAgent,
   recallEntry,
   rememberEntry,
 } from "./lib/doctor.js";
@@ -40,6 +41,7 @@ import {
   routeKey,
   hasPid,
   routePid,
+  eligibleForEmptyProjectWizard,
   type Route,
 } from "./lib/route.js";
 import { useRoute } from "./lib/useRoute.js";
@@ -47,6 +49,11 @@ import { epicFromSearch, manageEpicsFromSearch } from "./lib/task-links.js";
 import { groupTasks } from "./lib/task-groups.js";
 import { markRunning } from "./lib/first-seen.js";
 import { isDismissed, shouldAutoOpen } from "./lib/wizard.js";
+import {
+  usePainterCapabilityKnown,
+  usePainterCapabilityLoader,
+  usePainterEnabled,
+} from "./lib/painter-capability.js";
 
 const TaskDetailPage = lazy(() =>
   import("./task/TaskDetailPage.js").then((m) => ({ default: m.TaskDetailPage })),
@@ -68,6 +75,9 @@ const PlanWizard = lazy(() =>
 const PlanPage = lazy(() => import("./plans/PlanPage.js").then((m) => ({ default: m.PlanPage })));
 const SettingsScreen = lazy(() =>
   import("./settings/SettingsScreen.js").then((m) => ({ default: m.SettingsScreen })),
+);
+const PainterPage = lazy(() =>
+  import("./painter/PainterPage.js").then((m) => ({ default: m.PainterPage })),
 );
 
 export function App() {
@@ -133,7 +143,8 @@ export function App() {
   const emptyProject =
     gate !== "blocked" &&
     !!route &&
-    (route.name === "overview" || route.name === "tasks" || route.name === "plans") &&
+    hasPid(route) &&
+    eligibleForEmptyProjectWizard(route) &&
     !(route.name === "plans" && route.planId) &&
     route.pid === currentId &&
     shouldAutoOpen({
@@ -161,7 +172,10 @@ export function App() {
   };
 
   // The lock: while boof cannot work (no agent ready) only Settings and the doctor stay open.
-  const locked = gate === "blocked" && !reachableWhileBlocked(route);
+  usePainterCapabilityLoader(!needsToken, settings);
+  const painterIsEnabled = usePainterEnabled(route && hasPid(route) ? route.pid : undefined);
+  const painterKnown = usePainterCapabilityKnown();
+  const locked = gate === "blocked" && !reachableWhileBlocked(route, harnesses.status);
   const showDoctor = route?.name === "doctor" || locked;
   const routeName = route?.name ?? null;
   useEffect(() => {
@@ -208,6 +222,11 @@ export function App() {
         pid={selected?.id ?? null}
         isDesktop={isDesktop}
         onContinue={goOn}
+        onBrowsePainter={
+          painterIsEnabled && painterAllowedWithoutAgent(harnesses.status) && selected
+            ? () => navigate({ name: "painter", pid: selected.id, selection: { kind: "overview" } })
+            : undefined
+        }
       />
     );
   }
@@ -259,6 +278,39 @@ export function App() {
             harnesses={harnesses}
           />
         )}
+        {routeReady && route.name === "painter" && painterIsEnabled && (
+          <PainterPage pid={pid} route={route} navigate={navigate} />
+        )}
+        {route?.name === "painter" && projectsDenied && (
+          <section
+            aria-labelledby="painter-access"
+            className="mx-auto max-w-[720px] rounded-xl border border-line bg-surface p-5"
+          >
+            <h1 id="painter-access" className="m-0 text-[length:var(--text-page)] font-semibold">
+              Project unavailable
+            </h1>
+            <p className="mb-0 mt-2 text-ink-muted">
+              This project could not be confirmed for this account. Its Painter selection has been
+              cleared.
+            </p>
+          </section>
+        )}
+        {routeReady && route.name === "painter" && painterKnown && !painterIsEnabled && (
+          <section
+            aria-labelledby="painter-unavailable"
+            className="mx-auto max-w-[720px] rounded-xl border border-line bg-surface p-5"
+          >
+            <h1
+              id="painter-unavailable"
+              className="m-0 text-[length:var(--text-page)] font-semibold"
+            >
+              Painter unavailable
+            </h1>
+            <p className="mb-0 mt-2 text-ink-muted">
+              This server has not confirmed Painter support for this project.
+            </p>
+          </section>
+        )}
         {routeReady && route.name === "tasks" && (
           <>
             <TasksPage
@@ -276,6 +328,7 @@ export function App() {
             pid={pid}
             taskId={route.taskId}
             view={route.view}
+            file={route.file}
             data={data}
             navigate={navigate}
             previous={previous.current}

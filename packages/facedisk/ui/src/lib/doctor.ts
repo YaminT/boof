@@ -35,8 +35,23 @@ export function gateOf(input: {
 }
 
 /** Routes that stay reachable while no agent is ready: the way to fix things. */
-export function reachableWhileBlocked(route: Route | null): boolean {
-  return route?.name === "doctor" || route?.name === "settings";
+export function painterAllowedWithoutAgent(status: HarnessStatus | null): boolean {
+  return (
+    !!status &&
+    !status.anyReady &&
+    !status.checks.some((c) => c.status === "fail" && (c.id === "git" || c.id === "dataRoot"))
+  );
+}
+
+export function reachableWhileBlocked(
+  route: Route | null,
+  status: HarnessStatus | null = null,
+): boolean {
+  return (
+    route?.name === "doctor" ||
+    route?.name === "settings" ||
+    (route?.name === "painter" && painterAllowedWithoutAgent(status))
+  );
 }
 
 /** One piece of a hint: plain text, or text that links to the Settings page it names. */

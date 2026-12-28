@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { revalidatePainterFollowers } from "../../painter/service.js";
 import {
   authorizeProject,
   hasScope,
@@ -107,6 +108,8 @@ export const settingsUpdate = defineOp({
   handler: async (ctx, { expectedUpdated, owlishApiKey, owlishAgentKey, ...patch }) => {
     assertMayWriteSettings(ctx);
     const saved = await ctx.services.updateSettings(patch, ctx.principal, expectedUpdated);
+    // Closing `painter.enabled` must stop existing Painter followers now, not at lease expiry.
+    await revalidatePainterFollowers(ctx.services).catch(() => undefined);
     // Write the separate secret only after settings and its ETag check succeeded.
     if (typeof owlishApiKey === "string") {
       try {
@@ -845,6 +848,7 @@ export const clientsRevoke = defineOp({
     if (!target) throw new OpError(404, "Client not found");
     await assertMayManage(ctx, target, "Client not found");
     const client = await ctx.authStore.revoke(input.clientId);
+    await revalidatePainterFollowers(ctx.services).catch(() => undefined);
     if (!client) throw new OpError(404, "Client not found");
     return { client };
   },

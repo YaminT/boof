@@ -23,6 +23,7 @@ import { ThemeMenu } from "./ThemeMenu.js";
 import { inboxCount, inboxGroups } from "../lib/inbox.js";
 import { groupTasks } from "../lib/task-groups.js";
 import { navKey, type NavCounts, type NavKey } from "./nav.js";
+import { usePainterEnabled, storiesHref } from "../lib/painter-capability.js";
 
 const OPEN_STATUSES = new Set(["draft", "pending", "running", "action"]);
 
@@ -42,6 +43,8 @@ function restoreMoreFocus() {
 export function conciergeContextOf(route: Route | null): ConciergeContext | null {
   if (!route || route.name === "home") return null;
   switch (route.name) {
+    case "painter":
+      return null;
     case "task":
       return { screen: "task", taskId: route.taskId };
     case "wizard":
@@ -83,6 +86,8 @@ export function AppShell({
   const [adding, setAdding] = useState(false);
   const [searching, setSearching] = useState(false);
   const pid = selected?.id ?? null;
+  const painterIsEnabled = usePainterEnabled(pid ?? undefined);
+  const stories = storiesHref();
   const epics = useEpics(pid, data.tasks);
   // The hierarchy actions apply to the task on screen (not to a new, unsaved one).
   const currentTask =
@@ -119,6 +124,7 @@ export function AppShell({
     currentTask,
     resetAssistant,
     agentBlocked,
+    painterEnabled: painterIsEnabled,
     mode: "toast",
   });
   const consoleActions = useCommandActions({
@@ -131,6 +137,7 @@ export function AppShell({
     currentTask,
     resetAssistant,
     agentBlocked,
+    painterEnabled: painterIsEnabled,
     mode: "throw",
   });
   const counts: NavCounts = {
@@ -151,6 +158,8 @@ export function AppShell({
     if (key === "home") return navigate({ name: "home" });
     if (key === "inbox") return navigate({ name: "inbox" });
     if (!pid) return;
+    if (key === "painter")
+      return navigate({ name: "painter", pid, selection: { kind: "overview" } });
     if (key === "settings") return navigate({ name: "settings", pid, page: "project" });
     navigate({ name: key, pid });
   };
@@ -179,6 +188,7 @@ export function AppShell({
             active={navKey(route)}
             counts={counts}
             go={go}
+            painterEnabled={painterIsEnabled}
             projectMenu={projectMenu()}
             footer={
               <>
@@ -208,8 +218,17 @@ export function AppShell({
             active={navKey(route)}
             counts={counts}
             go={go}
+            painterEnabled={painterIsEnabled}
             moreContent={(close) => (
               <>
+                {painterIsEnabled && stories && (
+                  <a
+                    href={stories}
+                    className="focus-ring flex h-9 items-center rounded-lg px-2 text-[length:var(--text-body)] text-ink-muted hover:bg-accent hover:text-ink"
+                  >
+                    Stories
+                  </a>
+                )}
                 <SearchButton
                   onClick={() => {
                     close();

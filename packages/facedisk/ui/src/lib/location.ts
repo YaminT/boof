@@ -7,11 +7,11 @@ export function basePath(baseURI: string): string {
 }
 
 /** The route for a pathname under `base` (Home for the bare mount point or index.html); null elsewhere. */
-export function routeFromLocation(pathname: string, base: string): Route | null {
+export function routeFromLocation(pathname: string, base: string, search = ""): Route | null {
   if (!pathname.startsWith(base)) return null;
   const rest = pathname.slice(base.length);
   if (rest === "" || rest === "index.html") return { name: "home" };
-  return parseRoute(rest);
+  return parseRoute(rest + search);
 }
 
 /** App-relative path replacing a legacy `#/...` URL ("./" when unknown); null if not a legacy hash. */

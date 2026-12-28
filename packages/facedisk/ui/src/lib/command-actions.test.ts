@@ -105,6 +105,17 @@ describe("createCommandActions", () => {
     );
   });
 
+  it("puts Painter first and makes Diagram a palette keyword only when enabled", () => {
+    const actions = createCommandActions(ctx({ painterEnabled: true }));
+    const painter = actions.find((a) => a.id === "go-painter")!;
+    expect(actions.findIndex((a) => a.id === "go-painter")).toBeLessThan(
+      actions.findIndex((a) => a.id === "go-overview"),
+    );
+    expect(painter.label).toBe("Go to Painter");
+    expect(painter.keywords).toContain("diagram");
+    expect(ids(ctx())).not.toContain("go-painter");
+  });
+
   it("labels the runner action by what it does now, and disables it until settings load", () => {
     const on = createCommandActions(ctx({ runnerEnabled: true })).find(
       (a) => a.id === "toggle-runner",

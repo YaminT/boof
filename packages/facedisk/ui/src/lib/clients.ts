@@ -13,6 +13,10 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   "settings:read": "Read settings, models, tool health and the runner status.",
   "settings:write": "Change settings and command templates.",
   "runner:control": "Turn the runner on or off; pause and resume projects.",
+  "painter:read": "View a project's private Painter graph and coverage.",
+  "painter:refresh": "Analyze project source and watch for saved changes in Painter.",
+  "painter:edit": "Save your private Painter notes, positions and pins.",
+  "painter:source": "Read bounded source excerpts from Painter evidence.",
   "auth:admin": "Create, rotate and revoke API keys within its own reach.",
   admin: "Everything, including webhooks.",
 };
@@ -28,6 +32,10 @@ export const SCOPE_ORDER: readonly Scope[] = [
   "settings:read",
   "settings:write",
   "runner:control",
+  "painter:read",
+  "painter:refresh",
+  "painter:edit",
+  "painter:source",
   "auth:admin",
   "admin",
 ];

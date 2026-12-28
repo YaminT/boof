@@ -1,0 +1,305 @@
+{
+  "format": "painter-acceptance-expectations",
+  "version": 1,
+  "purpose": "Independent test expectations only. The product must derive all answers from the selected project.",
+  "shop": {
+    "fixture": "F01",
+    "source": "https://nodets.com/painter/diagram.json",
+    "observed": "2026-12-18",
+    "legacyVersion": 1,
+    "counts": {
+      "packages": 5,
+      "services": 4,
+      "modules": 8,
+      "imports": 20,
+      "dependencies": 9,
+      "internalImports": 7,
+      "crossPackageImports": 13,
+      "topLevelPairs": 9,
+      "http": 0
+    },
+    "grouping": "Legacy package parents, no filtering. Package keys omit the @shop/ prefix.",
+    "bundles": [
+      {
+        "from": "api",
+        "to": "orders",
+        "imports": 1,
+        "declarations": 1
+      },
+      {
+        "from": "api",
+        "to": "shared",
+        "imports": 1,
+        "declarations": 1
+      },
+      {
+        "from": "api",
+        "to": "users",
+        "imports": 1,
+        "declarations": 1
+      },
+      {
+        "from": "db",
+        "to": "shared",
+        "imports": 2,
+        "declarations": 1
+      },
+      {
+        "from": "orders",
+        "to": "db",
+        "imports": 1,
+        "declarations": 1
+      },
+      {
+        "from": "orders",
+        "to": "shared",
+        "imports": 3,
+        "declarations": 1
+      },
+      {
+        "from": "orders",
+        "to": "users",
+        "imports": 1,
+        "declarations": 1
+      },
+      {
+        "from": "users",
+        "to": "db",
+        "imports": 1,
+        "declarations": 1
+      },
+      {
+        "from": "users",
+        "to": "shared",
+        "imports": 2,
+        "declarations": 1
+      }
+    ],
+    "orders": {
+      "incoming": ["api"],
+      "outgoing": ["db", "shared", "users"],
+      "internalImports": 2
+    },
+    "pair": {
+      "a": "orders",
+      "b": "users",
+      "forwardImports": 1,
+      "forwardDeclarations": 1,
+      "reverseRelations": 0,
+      "shared": ["db", "shared"],
+      "exampleSource": "order-service",
+      "exampleTarget": "user-service",
+      "provenNetworkCalls": 0
+    }
+  },
+  "boof": {
+    "source": "https://github.com/YaminT/boof",
+    "revision": "86dba9a4b2d252b0f97f52714b56499841994377",
+    "binding": "Same-origin client using the application-relative base with the /api server mount.",
+    "operation": {
+      "name": "tasks.diff",
+      "method": "GET",
+      "template": "/api/v1/projects/{projectId}/tasks/{taskId}/diff",
+      "scope": "tasks:read",
+      "projectScoped": true,
+      "clientMember": "api.getTaskDiff",
+      "serverMember": "ProjectService.taskDiff",
+      "requiredInput": ["projectId", "taskId"],
+      "optionalInput": ["context", "maxBytes", "path"],
+      "clientOptional": ["path"],
+      "responseFields": [
+        "base",
+        "commits",
+        "files",
+        "head",
+        "includesUncommitted",
+        "leftovers",
+        "patch",
+        "stats",
+        "truncated"
+      ],
+      "optionalResponse": ["includesUncommitted", "leftovers", "patch"],
+      "missingBranch": {
+        "status": 404,
+        "code": "branch_not_found"
+      },
+      "largeWholeDiff": {
+        "truncated": true,
+        "patchReturned": false,
+        "fileListReturned": true
+      },
+      "legacyAliasAdditionalRequests": 0
+    },
+    "evidence": [
+      {
+        "role": "UI call",
+        "path": "packages/facedisk/ui/src/components/ChangesPanel.tsx",
+        "line": 167,
+        "anchor": "api.getTaskDiff"
+      },
+      {
+        "role": "UI file call",
+        "path": "packages/facedisk/ui/src/components/ChangesPanel.tsx",
+        "line": 216,
+        "anchor": ".getTaskDiff"
+      },
+      {
+        "role": "Client wrapper",
+        "path": "packages/facedisk/ui/src/api.ts",
+        "line": 246,
+        "anchor": "getTaskDiff"
+      },
+      {
+        "role": "Fetch",
+        "path": "packages/facedisk/ui/src/api.ts",
+        "line": 108,
+        "anchor": "fetch("
+      },
+      {
+        "role": "API mount",
+        "path": "packages/heart-server/src/server/app.ts",
+        "line": 835,
+        "anchor": "app.route(\"/api\""
+      },
+      {
+        "role": "Operation",
+        "path": "packages/heart-server/src/api/ops/tasks.ts",
+        "line": 234,
+        "anchor": "name: \"tasks.diff\""
+      },
+      {
+        "role": "Service type",
+        "path": "packages/heart-server/src/api/ops/common.ts",
+        "line": 46,
+        "anchor": "Promise<ProjectService>"
+      },
+      {
+        "role": "Dispatch",
+        "path": "packages/heart-server/src/api/ops/tasks.ts",
+        "line": 260,
+        "anchor": "svc.taskDiff"
+      },
+      {
+        "role": "Implementation",
+        "path": "packages/heart-server/src/api/services/service.ts",
+        "line": 679,
+        "anchor": "async taskDiff"
+      },
+      {
+        "role": "Mapped failure",
+        "path": "packages/heart-server/src/api/services/service.ts",
+        "line": 741,
+        "anchor": "branch_not_found"
+      },
+      {
+        "role": "Library",
+        "path": "packages/heart/src/task-diff.ts",
+        "line": 188,
+        "anchor": "function taskDiff"
+      },
+      {
+        "role": "Response",
+        "path": "packages/heart-server/src/api/schemas.ts",
+        "line": 428,
+        "anchor": "TaskDiffSchema"
+      },
+      {
+        "role": "Missing branch test",
+        "path": "packages/heart-server/src/server/task-diff.test.ts",
+        "line": 128,
+        "anchor": "branch_not_found"
+      },
+      {
+        "role": "Truncation test",
+        "path": "packages/heart-server/src/server/task-diff.test.ts",
+        "line": 191,
+        "anchor": "maxBytes"
+      }
+    ],
+    "negativeCases": [
+      {
+        "mutation": "change client method to POST with no matching receiver",
+        "expect": "no matched GET edge for the edited site"
+      },
+      {
+        "mutation": "remove API mount",
+        "expect": "operation declaration remains with no mounted target"
+      },
+      {
+        "mutation": "use an unresolved client origin",
+        "expect": "unknown destination"
+      },
+      {
+        "mutation": "make helper return type ambiguous",
+        "expect": "service method becomes uncertain without invalidating the request-to-handler match"
+      },
+      {
+        "mutation": "remove only a caller site",
+        "expect": "remaining operation retains its identity with fewer evidence sites"
+      }
+    ],
+    "stream": {
+      "subscription": "GET /api/v1/events",
+      "scope": "tasks:read",
+      "initiator": "Web UI",
+      "producer": "Heart Server",
+      "client": "connectEventStream",
+      "transport": "SSE over fetch",
+      "independentReverseRequests": 0
+    },
+    "baseline": {
+      "fixture": "F13",
+      "fields": ["dependencies", "devDependencies"],
+      "expectedLocalTargetsByPackage": {
+        "@boof/boof": ["@boof/facedisk", "@boof/heart", "@boof/heart-server", "@boof/runner"],
+        "@boof/desktop": ["@boof/boof", "@boof/heart", "@boof/heart-server", "@boof/runner"],
+        "@boof/facedisk": ["@boof/heart", "@boof/heart-server"],
+        "@boof/gateway": ["@boof/heart"],
+        "@boof/heart": [],
+        "@boof/heart-server": ["@boof/heart", "@boof/owlish", "@boof/runner"],
+        "@boof/owlish": ["@boof/gateway", "@boof/heart"],
+        "@boof/runner": ["@boof/heart", "@boof/owlish"]
+      },
+      "serviceDirectory": "packages/heart-server/src/api/services",
+      "productionServiceFiles": ["doctor.ts", "model-details.ts", "plan-service.ts", "service.ts"],
+      "serviceImports": [
+        {
+          "source": "plan-service.ts",
+          "target": "service.ts",
+          "lines": [41, 41],
+          "values": [],
+          "types": ["TaskService"]
+        },
+        {
+          "source": "service.ts",
+          "target": "doctor.ts",
+          "lines": [22, 28],
+          "values": ["gitCheck", "poolCheck", "writableDirCheck"],
+          "types": ["DoctorCheck", "ToolReadiness"]
+        },
+        {
+          "source": "service.ts",
+          "target": "plan-service.ts",
+          "lines": [120, 120],
+          "values": ["PlanService"],
+          "types": []
+        }
+      ],
+      "prototypeOnly": {
+        "revision": "a70a821c8014e02d1cd67d725e0ad588ef4d9c06",
+        "packages": 8,
+        "services": 4,
+        "modules": 209,
+        "imports": 736,
+        "declarations": 18,
+        "facediskFiles": 0
+      },
+      "requiredAdditionalSources": [
+        "packages/facedisk/ui/src/api.ts",
+        "packages/facedisk/cli/ops-cli.ts",
+        "bin/src/boot.ts"
+      ],
+      "acceptance": "Check the pinned tree independently. Compare each new implementation tree to its own manifests. Prototype file totals describe v1 limitations and must not cap the new analyzer. Confirm the final service sample with the owner."
+    }
+  }
+}
