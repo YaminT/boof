@@ -24,3 +24,14 @@ Legal agreements: https://code.claude.com/docs/en/legal-and-compliance
 LICENSE.md of the package, verbatim:
 
 © Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance.
+Painter workspace dependencies added for P02:
+- TypeScript 5.9.3 (local npm alias `painter-typescript`, bundled into painter-worker.cjs): Apache-2.0
+- ignore 7.0.18: MIT
+- jsonc-parser 3.3.1: MIT
+- @xyflow/react 12.12.1: MIT
+- @dagrejs/dagre 1.1.8: MIT
+- @dagrejs/graphlib 2.2.4 (Dagre dependency): MIT
+- @xyflow/system 0.0.84, classcat 5.0.5, zustand 4.5.7 and use-sync-external-store 1.7.0 (React Flow dependencies): MIT
+- d3-color 3.1.1, d3-dispatch 3.0.2, d3-drag 3.0.1, d3-interpolate 3.0.2, d3-selection 3.0.1, d3-timer 3.0.2, d3-transition 3.0.2 and d3-zoom 3.0.1 (React Flow dependencies): ISC
+- d3-ease 3.0.2 (React Flow dependency): BSD-3-Clause
+- @types/d3-color 3.1.3, @types/d3-drag 3.0.7, @types/d3-interpolate 3.0.4, @types/d3-selection 3.0.14, @types/d3-transition 3.0.9 and @types/d3-zoom 3.0.9: MIT

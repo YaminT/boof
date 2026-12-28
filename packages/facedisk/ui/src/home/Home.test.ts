@@ -85,6 +85,13 @@ describe("ProjectCard", () => {
     expect(html).toContain('aria-label="New plan in Demo"');
     expect(html).toContain('href="p/demo/plans/new"');
   });
+  it("puts the explicit Painter action before the stretched Overview link in tab order", () => {
+    const enabled = render(card({}), { painterEnabled: true });
+    expect(enabled).toContain('href="p/demo/painter"');
+    expect(enabled).toContain('aria-label="Open Painter for Demo"');
+    expect(enabled.indexOf('href="p/demo/painter"')).toBeLessThan(enabled.indexOf('href="p/demo"'));
+    expect(html).not.toContain("Open Painter");
+  });
   it("never nests a button in a link", () => {
     expect(html).not.toMatch(/<a[^>]*>(?:(?!<\/a>).)*<button/s);
   });

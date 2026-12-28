@@ -28,15 +28,15 @@ const client = (over: Partial<PublicClient> = {}): PublicClient => ({
 const who = (kind: "local" | "client", id: string, scopes: string[]): Whoami =>
   ({
     principal: { kind, id, name: id, trust: "trusted", scopes, projects: "*" },
-    server: { version: "1", authMode: "required", mcpEnabled: true },
+    server: { version: "1", authMode: "required", mcpEnabled: true, painterEnabled: false },
   }) as unknown as Whoami;
 const NOW = Date.parse("2026-06-01T00:00:00Z");
 
 describe("scopes", () => {
   it("describes exactly the twelve scopes, in order", () => {
-    expect(Object.keys(SCOPE_TEXT)).toHaveLength(12);
+    expect(Object.keys(SCOPE_TEXT)).toHaveLength(16);
     expect(new Set(Object.keys(SCOPE_TEXT))).toEqual(new Set(SCOPE_ORDER));
-    expect(SCOPE_ORDER).toHaveLength(12);
+    expect(SCOPE_ORDER).toHaveLength(16);
   });
 });
 
@@ -126,7 +126,7 @@ describe("honest create form", () => {
         projects: "*",
         ...extra,
       },
-      server: { version: "1", authMode: "required", mcpEnabled: true },
+      server: { version: "1", authMode: "required", mcpEnabled: true, painterEnabled: false },
     }) as unknown as Whoami;
 
   it("offers every expiry to a caller whose key never expires, and to the local principal", () => {

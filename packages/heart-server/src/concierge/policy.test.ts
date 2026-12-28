@@ -52,6 +52,7 @@ describe("concierge MCP policy", () => {
 
   it("excludes operations that leave the pinned, safe tool policy", () => {
     for (const name of [
+      "painter.run",
       "tasks.diff",
       "plans.import",
       "tasks.wait",
@@ -69,6 +70,7 @@ describe("concierge MCP policy", () => {
     ]) {
       expect(CONCIERGE_TOOLS[name]).toBeUndefined();
     }
+    expect(CONCIERGE_SCOPES.some((scope) => scope.startsWith("painter:"))).toBe(false);
   });
 
   it.each([

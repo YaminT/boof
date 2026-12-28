@@ -56,6 +56,8 @@ export interface TaskDiffOptions {
   path?: string;
   context?: number;
   maxBytes?: number;
+  /** Skip patch generation and return only bounded file metadata. */
+  includePatch?: boolean;
 }
 
 export const DEFAULT_DIFF_MAX_BYTES = 400_000;
@@ -333,7 +335,9 @@ export async function taskDiff(opts: TaskDiffOptions): Promise<TaskDiff> {
 
   let patch: string | undefined;
   let truncated = false;
-  if (onlyPath !== undefined) {
+  if (opts.includePatch === false) {
+    patch = undefined;
+  } else if (onlyPath !== undefined) {
     const f = all.find((x) => x.path === onlyPath || x.oldPath === onlyPath);
     const text = f ? await patchFor([f]) : "";
     if (Buffer.byteLength(text) > maxBytes) {

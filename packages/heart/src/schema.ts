@@ -394,6 +394,10 @@ export const SCOPES = [
   "settings:read",
   "settings:write",
   "runner:control",
+  "painter:read",
+  "painter:refresh",
+  "painter:edit",
+  "painter:source",
   "auth:admin",
   "admin",
 ] as const;
@@ -700,6 +704,14 @@ export const UpdatesSettingsSchema = z.strictObject({
 });
 export type UpdatesSettings = z.infer<typeof UpdatesSettingsSchema>;
 
+/** Painter is a separate, opt-in project capability. Missing means disabled. */
+export const PainterSettingsSchema = z.strictObject({ enabled: z.boolean().default(false) });
+export type PainterSettings = z.infer<typeof PainterSettingsSchema>;
+
+export function painterSettings(settings: Pick<Settings, "painter">): PainterSettings {
+  return PainterSettingsSchema.parse(settings.painter ?? {});
+}
+
 /**
  * The `schemaVersion` written by this release. Absent in settings.json means v1.
  * 2 is a 0.3.0 file: the first start stamps it to 3 and changes nothing else.
@@ -738,6 +750,8 @@ export const SettingsSchema = z.object({
   n8n: N8nSettingsSchema.optional(),
   /** Release notice. Absent means `check: true` (see {@link UpdatesSettingsSchema}). */
   updates: UpdatesSettingsSchema.optional(),
+  /** Private project graph and excerpts. Absent means disabled. */
+  painter: PainterSettingsSchema.optional(),
   models: z.record(z.string(), z.array(z.string())),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -791,6 +805,7 @@ export const SettingsPatchSchema = z
     models: z.record(z.string(), z.array(z.string())).optional(),
     /** `false` stops the daily release request. There is no download. */
     updates: z.strictObject({ check: z.boolean() }).optional(),
+    painter: z.strictObject({ enabled: z.boolean() }).optional(),
   })
   .partial();
 export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;

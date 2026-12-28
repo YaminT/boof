@@ -1,7 +1,15 @@
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 
 export type Package =
-  "heart" | "owlish" | "gateway" | "runner" | "heart-server" | "facedisk" | "bin" | "desktop";
+  | "heart"
+  | "owlish"
+  | "gateway"
+  | "runner"
+  | "heart-server"
+  | "facedisk"
+  | "bin"
+  | "desktop"
+  | "painter";
 
 /** Which packages a package may import; imports within one package are not checked. */
 export const ALLOWED: Record<Package, Package[]> = {
@@ -10,10 +18,11 @@ export const ALLOWED: Record<Package, Package[]> = {
   gateway: ["heart"],
   runner: ["heart", "owlish"],
   // Server task diffs use the runner-owned worktree record to pin Git metadata.
-  "heart-server": ["heart", "owlish", "runner"],
+  "heart-server": ["heart", "owlish", "runner", "painter"],
   facedisk: ["heart", "heart-server"],
   bin: ["heart", "owlish", "runner", "heart-server", "facedisk"],
   desktop: ["heart", "owlish", "runner", "heart-server", "facedisk", "bin"],
+  painter: [],
 };
 
 /** Heart imports from Facedisk UI source must be type-only or browser-safe. */
@@ -45,6 +54,7 @@ const PACKAGE_ID: Record<string, Package> = {
   facedisk: "facedisk",
   boof: "bin",
   desktop: "desktop",
+  painter: "painter",
 };
 
 /** Workspace directory to its package identity. */

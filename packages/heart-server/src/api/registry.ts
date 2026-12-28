@@ -10,6 +10,7 @@ import { n8nOps } from "./ops/n8n.js";
 import { whoamiOps } from "./ops/whoami.js";
 import { harnessOps } from "./ops/harnesses.js";
 import { conciergeOps } from "./ops/concierge.js";
+import { painterOps } from "./ops/painter.js";
 
 /** Every operation, in the order the docs and the OpenAPI document list them. */
 export const registry: readonly AnyOperation[] = [
@@ -24,6 +25,7 @@ export const registry: readonly AnyOperation[] = [
   ...webhookOps,
   ...n8nOps,
   ...conciergeOps,
+  ...painterOps,
 ];
 
 const byName = new Map(registry.map((op) => [op.name, op]));

@@ -56,6 +56,8 @@ describe("data root layout v2 paths", () => {
       audit: join(d, "audit"),
       owlishProjectKeys: join(d, "owlish", "project-keys.json"),
       claudeAgentConfigs: join(d, "claude-agent-config"),
+      painter: join(d, "painter"),
+      painterEdits: join(d, "painter-edits"),
     });
     expect(projectPaths(d, "app")).toEqual({
       dir: join(d, "projects", "app"),

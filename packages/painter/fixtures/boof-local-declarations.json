@@ -1,0 +1,45 @@
+{
+  "fixture": "F13",
+  "source": "reviewed-source-expectations",
+  "revision": "86dba9a4b2d252b0f97f52714b56499841994377",
+  "expectedCounts": {
+    "packages": 8,
+    "declarations": 18,
+    "serviceFiles": 4,
+    "serviceImports": 3
+  },
+  "fields": ["dependencies", "devDependencies"],
+  "expectedLocalTargetsByPackage": {
+    "@boof/boof": ["@boof/facedisk", "@boof/heart", "@boof/heart-server", "@boof/runner"],
+    "@boof/desktop": ["@boof/boof", "@boof/heart", "@boof/heart-server", "@boof/runner"],
+    "@boof/facedisk": ["@boof/heart", "@boof/heart-server"],
+    "@boof/gateway": ["@boof/heart"],
+    "@boof/heart": [],
+    "@boof/heart-server": ["@boof/heart", "@boof/owlish", "@boof/runner"],
+    "@boof/owlish": ["@boof/gateway", "@boof/heart"],
+    "@boof/runner": ["@boof/heart", "@boof/owlish"]
+  },
+  "serviceImports": [
+    {
+      "source": "plan-service.ts",
+      "target": "service.ts",
+      "lines": [41, 41],
+      "values": [],
+      "types": ["TaskService"]
+    },
+    {
+      "source": "service.ts",
+      "target": "doctor.ts",
+      "lines": [22, 28],
+      "values": ["gitCheck", "poolCheck", "writableDirCheck"],
+      "types": ["DoctorCheck", "ToolReadiness"]
+    },
+    {
+      "source": "service.ts",
+      "target": "plan-service.ts",
+      "lines": [120, 120],
+      "values": ["PlanService"],
+      "types": []
+    }
+  ]
+}

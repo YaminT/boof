@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { appPathOf, basePath, isPlainLeftClick, locationKey, routeFromLocation } from "./location";
 import { blockedByGuard, routeOfPath } from "./leave-guard";
-import { formatRoute, routeAfterNavigation, type Route } from "./route";
+import {
+  formatRoute,
+  routeAfterNavigation,
+  restoreRouteHistory,
+  routeHistoryState,
+  type Route,
+} from "./route";
 
 const readRoute = (): Route | null =>
-  routeFromLocation(window.location.pathname, basePath(document.baseURI));
+  restoreRouteHistory(
+    routeFromLocation(window.location.pathname, basePath(document.baseURI), window.location.search),
+    window.history.state,
+  );
 
 const notify = () => window.dispatchEvent(new PopStateEvent("popstate"));
 
@@ -59,14 +68,14 @@ export function useRoute(): {
   const navigate = useCallback((to: Route, opts?: { replace?: boolean }) => {
     const path = formatRoute(to);
     if (opts?.replace) {
-      history.replaceState(null, "", path);
+      history.replaceState(routeHistoryState(to), "", path);
       notify();
       return;
     }
     if (locationKey(path, document.baseURI) === window.location.pathname + window.location.search)
       return;
     const go = () => {
-      history.pushState(null, "", path);
+      history.pushState(routeHistoryState(to), "", path);
       notify();
     };
     // A screen with unsaved work may ask first; corrections (replace) never wait.

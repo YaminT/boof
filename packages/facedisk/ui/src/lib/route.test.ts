@@ -8,7 +8,10 @@ import {
   parseRoute,
   routeForProject,
   routePid,
+  eligibleForEmptyProjectWizard,
   routeAfterNavigation,
+  routeHistoryState,
+  restoreRouteHistory,
   sameRoute,
   type Route,
 } from "./route";
@@ -73,6 +76,90 @@ describe("parseRoute", () => {
       name: "settings",
       pid: "boof",
       page: "project",
+    });
+  });
+
+  it("parses Painter overview, entity links and validated context filters", () => {
+    expect(parseRoute("p/boof/painter")).toEqual({
+      name: "painter",
+      pid: "boof",
+      selection: { kind: "overview" },
+    });
+    expect(
+      parseRoute(
+        "p/boof/painter/n/system-1?view=files&at=system-1&inside=module-1&rel=uses&side=after&task=t-1",
+      ),
+    ).toEqual({
+      name: "painter",
+      pid: "boof",
+      selection: { kind: "node", id: "system-1" },
+      context: {
+        view: "files",
+        at: "system-1",
+        inside: "module-1",
+        rel: "uses",
+        side: "after",
+        task: "t-1",
+      },
+    });
+    expect(parseRoute("p/boof/painter/e/from~to")).toEqual({
+      name: "painter",
+      pid: "boof",
+      selection: { kind: "edge", from: "from", to: "to" },
+    });
+    expect(parseRoute("p/boof/painter/pair/a~b")).toMatchObject({
+      selection: { kind: "pair", a: "a", b: "b" },
+    });
+    expect(parseRoute("p/boof/painter/impact/node-1")).toMatchObject({
+      selection: { kind: "impact", id: "node-1" },
+    });
+  });
+
+  it("round-trips an explicit Painter scope trail for Back and breadcrumb navigation", () => {
+    const route: Route = {
+      name: "painter",
+      pid: "boof",
+      selection: { kind: "overview" },
+      context: { inside: "n_service", trail: ["n_system", "n_service"], view: "files" },
+    };
+    expect(parseRoute(formatRoute(route))).toEqual(route);
+    expect(parseRoute("p/boof/painter?inside=n_service&trail=n_system,bad%2Fid")?.name).toBe(
+      "painter",
+    );
+    expect(parseRoute("p/boof/painter?inside=n_service&trail=n_system,bad%2Fid")).toMatchObject({
+      context: { inside: "n_service" },
+    });
+  });
+
+  it("keeps selected task files in matching local history state, outside the URL", () => {
+    const taskRoute: Route = {
+      name: "task",
+      pid: "boof",
+      taskId: "task-a",
+      view: "changes",
+      file: "packages/server/src/api.ts",
+    };
+    const url = formatRoute(taskRoute);
+    const state = routeHistoryState(taskRoute);
+    expect(url).toBe("p/boof/tasks/task-a/changes");
+    expect(url).not.toContain("api.ts");
+    expect(restoreRouteHistory(parseRoute(url), state)).toEqual(taskRoute);
+    expect(restoreRouteHistory(parseRoute("p/boof/tasks/task-b/changes"), state)).toEqual({
+      name: "task",
+      pid: "boof",
+      taskId: "task-b",
+      view: "changes",
+    });
+  });
+
+  it("rejects malformed Painter selections and drops invalid query values", () => {
+    expect(parseRoute("p/boof/painter/e/a~a")).toBeNull();
+    expect(parseRoute("p/boof/painter/pair/a~b~c")).toBeNull();
+    expect(parseRoute("p/boof/painter/n/%2Fetc")).toBeNull();
+    expect(parseRoute("p/boof/painter?task=bad%2Fid&side=middle&view=javascript")).toEqual({
+      name: "painter",
+      pid: "boof",
+      selection: { kind: "overview" },
     });
   });
 
@@ -147,6 +234,13 @@ describe("formatRoute", () => {
     { name: "plans", pid: "boof", planId: "repo", goalId: "migration-lock" },
     { name: "settings", pid: "boof", page: "project" },
     { name: "settings", pid: "boof", page: "keys" },
+    { name: "painter", pid: "boof", selection: { kind: "overview" } },
+    {
+      name: "painter",
+      pid: "boof",
+      selection: { kind: "edge", from: "node-a", to: "node-b" },
+      context: { view: "files", side: "before", task: "task-a" },
+    },
     { name: "inbox" },
     { name: "doctor" },
   ];
@@ -186,6 +280,18 @@ describe("routePid", () => {
   });
 });
 
+describe("empty project wizard eligibility", () => {
+  it("keeps Painter, Home and the existing wizard outside automatic wizard routing", () => {
+    expect(
+      eligibleForEmptyProjectWizard({ name: "painter", pid: "a", selection: { kind: "overview" } }),
+    ).toBe(false);
+    expect(eligibleForEmptyProjectWizard({ name: "home" })).toBe(false);
+    expect(eligibleForEmptyProjectWizard({ name: "wizard", pid: "a" })).toBe(false);
+    expect(eligibleForEmptyProjectWizard({ name: "overview", pid: "a" })).toBe(true);
+    expect(eligibleForEmptyProjectWizard({ name: "plans", pid: "a" })).toBe(true);
+  });
+});
+
 describe("routeForProject", () => {
   it("drops the plan and goal ids when switching from a plan", () => {
     const r = routeForProject({ name: "plans", pid: "a", planId: "p1", goalId: "g1" }, "b");
@@ -206,6 +312,14 @@ describe("routeForProject", () => {
       pid: "b",
       page: "keys",
     });
+  });
+  it("drops Painter entity state on project switch", () => {
+    expect(
+      routeForProject(
+        { name: "painter", pid: "a", selection: { kind: "node", id: "private-a" } },
+        "b",
+      ),
+    ).toEqual({ name: "painter", pid: "b", selection: { kind: "overview" } });
   });
   it("maps the rest to the equivalent screen", () => {
     expect(routeForProject({ name: "overview", pid: "a" }, "b")).toEqual({
@@ -258,6 +372,15 @@ describe("correctedRoute", () => {
       name: "tasks",
       pid: "sel",
     });
+  });
+  it("drops an unavailable Painter selection instead of resolving it in another project", () => {
+    expect(
+      correctedRoute(
+        { name: "painter", pid: "gone", selection: { kind: "node", id: "old" } },
+        ["sel"],
+        "sel",
+      ),
+    ).toEqual({ name: "painter", pid: "sel", selection: { kind: "overview" } });
   });
 });
 
@@ -320,6 +443,8 @@ describe("backFor", () => {
     const plans: Route = { name: "plans", pid: "a" };
     expect(backFor(plans, "a")).toEqual({ route: plans, label: "← Plans" });
     expect(backFor(tasks, "a").label).toBe("← Tasks");
+    const painter: Route = { name: "painter", pid: "a", selection: { kind: "node", id: "n" } };
+    expect(backFor(painter, "a")).toEqual({ route: painter, label: "← Painter" });
     const ov: Route = { name: "overview", pid: "a" };
     expect(backFor(ov, "a")).toEqual({ route: ov, label: "← Overview" });
   });

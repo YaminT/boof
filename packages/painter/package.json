@@ -1,0 +1,28 @@
+{
+  "name": "@boof/painter",
+  "version": "0.8.2",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "painter": "dist/cli.js"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker-client": "./src/worker-client.ts",
+    "./portable-check": "./src/portable-check.ts",
+    "./portable-paint": "./src/portable-paint.ts"
+  },
+  "scripts": {
+    "build": "tsup",
+    "painter": "tsx src/cli.ts",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ignore": "7.0.18",
+    "jsonc-parser": "3.3.1"
+  },
+  "devDependencies": {
+    "painter-typescript": "npm:typescript@5.9.3"
+  }
+}

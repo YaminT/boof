@@ -678,7 +678,7 @@ export class ProjectService {
    */
   async taskDiff(
     id: string,
-    opts: { path?: string; context?: number; maxBytes?: number } = {},
+    opts: { path?: string; context?: number; maxBytes?: number; includePatch?: boolean } = {},
   ): Promise<TaskDiff> {
     const task = await this.tasks.get(id);
     if (!task) throw new OpError(404, `Task not found: ${id}`);
@@ -700,7 +700,9 @@ export class ProjectService {
     if (liveWorktree) {
       let record: Awaited<ReturnType<typeof loadWorktreeRecord>>;
       try {
-        record = await loadWorktreeRecord(worktreeRoot, id, project.workingDirectory);
+        record = await loadWorktreeRecord(worktreeRoot, id, project.workingDirectory, {
+          migrateLegacy: opts.includePatch !== false,
+        });
       } catch (err) {
         throw new OpError(
           409,

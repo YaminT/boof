@@ -491,6 +491,9 @@ async function collect(
 }
 
 function omitted(rel: string, name: string, noSecrets: boolean): boolean {
+  // Generated maps are always rebuildable and can expose repository structure. Durable edits
+  // remain in full backups, while PRIVATE_SUBDIRS makes them secret in no-secrets mode.
+  if (rel.split("/")[0]?.toLowerCase() === "painter") return true;
   if (noSecrets && classifyDataRootPath(rel) === "secret") return true;
   if (name === ".locks" || rel.split("/").includes(".locks")) return true;
   if (name === ".runner.pid" || name === ".migration.lock") return true;
@@ -865,6 +868,9 @@ async function takeMember(
   }
   const rel = role.rel;
   if (!isSafeRel(rel)) throw new BackupError(`archive path escapes the data root (${member.path})`);
+  if (rel.split("/")[0]?.toLowerCase() === "painter") {
+    throw new BackupError("archive contains a forbidden Painter cache path");
+  }
   const folded = rel.toLowerCase();
   if (seen.has(folded)) throw new BackupError(`archive lists ${rel} more than once`);
   seen.add(folded);

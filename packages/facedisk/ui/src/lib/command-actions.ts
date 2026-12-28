@@ -72,6 +72,7 @@ export interface ActionContext {
   runnerEnabled: boolean;
   /** True while no coding agent is ready: actions that start work are disabled. */
   agentBlocked?: boolean;
+  painterEnabled?: boolean;
   /** The settings' profiles and the active one; absent profiles offer no switch actions. */
   profiles?: OrchestrationProfile[];
   activeProfile?: string | null;
@@ -130,6 +131,16 @@ export function createCommandActions(ctx: ActionContext): CommandAction[] {
   go("go-doctor", "Go to Doctor", { name: "doctor" });
   go("go-home", "Go to Home", { name: "home" });
   if (pid) {
+    if (ctx.painterEnabled) {
+      go("go-painter", "Go to Painter", {
+        name: "painter",
+        pid,
+        selection: { kind: "overview" },
+      });
+      const painter = out[out.length - 1];
+      if (painter)
+        painter.keywords = ["diagram", "architecture", "dependencies", "map", "technical"];
+    }
     go("go-overview", "Go to Overview", { name: "overview", pid });
     go("go-tasks", "Go to Tasks", { name: "tasks", pid });
     go("go-plans", "Go to Plans", { name: "plans", pid });

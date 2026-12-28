@@ -1,0 +1,37 @@
+{
+  "fixture": "boof-dispatch-negative-v1",
+  "expectedCounts": {
+    "nodes": 2,
+    "operations": 1,
+    "sites": 1,
+    "declarations": 1,
+    "evidence": 1
+  },
+  "cases": [
+    {
+      "id": "type-only-import",
+      "channel": "import-type",
+      "expectedBasis": "declared",
+      "executable": false
+    },
+    {
+      "id": "unknown-channel",
+      "channel": "unknown",
+      "expectedBasis": "possible",
+      "matched": false
+    },
+    {
+      "id": "unbound-origin",
+      "channel": "http",
+      "expectedBasis": "possible",
+      "destination": "unknown",
+      "matched": false
+    },
+    {
+      "id": "missing-receiver-evidence",
+      "channel": "http",
+      "expectedBasis": "possible",
+      "matched": false
+    }
+  ]
+}

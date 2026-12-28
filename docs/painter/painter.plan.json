@@ -1,0 +1,590 @@
+{
+  "id": "painter-project-map",
+  "title": "Painter · Explore project architecture and review code relationships",
+  "description": "Build a deterministic directory analyzer and the first technical page in Boof. Reach file relations in three clicks, inspect any arrow, save notes and positions, compare systems and verify changes without prompting. Share one engine and one registered operation. See docs/painter/README.md and delivery.md in the agreed implementation base. Release only against the evidence in verification.md.",
+  "status": "draft",
+  "autoSync": false,
+  "bumpTo": "done",
+  "goals": [
+    {
+      "id": "p01-contracts",
+      "title": "P01 · Freeze the evidence contract and reference cases",
+      "order": 1,
+      "dependsOn": [],
+      "status": "plan",
+      "spec": {
+        "goal": "Define the two-piece Painter contract before any public UI. Pin the source and demo behavior in a reviewed set of minimal synthetic cases. The first demonstration must work without agents and explain Boof's task diff across both ends.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Create versioned fixture expectations under packages/painter/fixtures and a small contract test under packages/painter/src. Check how the current workspace boundary test discovers packages. Introduce a private manifest only with its matching repository registration in the next step.",
+            "Use docs/painter/prototype.md and expectations.json to port the verified shop fixture and eight assertions from painter-check a70a821. Verify attribution before reuse. Recreate the fake fixture from the documented behavior if source is unavailable. Treat the owner's chat as section 10. Record the three candidate service pairs and request the owner's final sample for release, with no delay to development.",
+            "Define v2 fact, evidence, coverage, publication, removal and edit contracts. Pin the 12 action shapes for one painter.run operation, the versioned directory envelope and three-click journeys. Test synthetic shop and Boof-shaped fixtures independently of the extractor. Never ship expected answers in the analyzer.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/prototype.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter/src",
+          "coverage": "Assert F01 totals, F13 local declarations, the tasks.diff trace and negative controls for type-only and unknown channels. Separate the real source acceptance run from fake-only automated tests. No home directory or runtime clock in canonical bytes."
+        }
+      }
+    },
+    {
+      "id": "p02-workspace",
+      "title": "P02 · Create the engine workspace and prove worker packaging",
+      "order": 2,
+      "dependsOn": ["p01-contracts"],
+      "status": "plan",
+      "spec": {
+        "goal": "Create a private TypeScript @boof/painter package with paintDirectory, virtual paint, compare and projection types. Prove a tiny worker can return one canonical fixture digest from source, CLI and staged Electron before committing to a parser stack.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own the new workspace manifest, project references, bin/src/boundaries.ts, lockfile, worker entry files, tsup configuration, desktop scripts and third-party notices. Declare @boof/* dependencies with a star. Keep the engine free of other Boof imports.",
+            "Implement Graph v2 schema and validation, deterministic serialization and typed worker messages. Preserve the existing import policy by permitting only Heart Server to depend directly on the analyzer. Use type-only server exports in the browser. Reserve the capability shape and P05 fixture interfaces. P09 owns effective enablement. Reserve one discriminated action contract for P10, P14 and P15. Add portable check and paint entry shims.",
+            "Preflight the exact painter-typescript npm alias for TypeScript 5.9.3 alongside Boof's compiler, jsonc-parser 3.3.1, ignore 7.0.18, React Flow 12.12.1 and Dagre 1.1.8. Bundle the parser in a separate painter-worker.cjs (a pure ESM bundle failed on Node), keep UI dependencies lazy and match bin externals exactly to root. Gate all new direct and transitive licenses on MIT, Apache, BSD or ISC. Babel 7 is a fallback only.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/boof.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter bin/src/import-boundaries.test.ts bin/src/manifests.test.ts && npm run typecheck && npm run build",
+          "coverage": "Prove fixture hash parity under Node, Bun and staged Electron. Inspect emitted bundles for unresolved runtime imports. Run build and staging smoke tests as well as boundary and manifest tests. Assert root compiler 7.0.2 at baseline. The alias shadows tsc inside Painter, so use the root compiler explicitly."
+        }
+      }
+    },
+    {
+      "id": "p03-capture",
+      "title": "P03 · Capture eligible project files safely",
+      "order": 3,
+      "dependsOn": ["p02-workspace"],
+      "status": "plan",
+      "spec": {
+        "goal": "Implement a bounded read-only directory and virtual-tree inventory. Analyze the registered checkout including uncommitted and eligible untracked code. Reject dangerous inputs before parsing.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own packages/painter/src/source and the narrow host Git inventory adapter under packages/heart-server/src/painter. Resolve project roots and any custom worktree or data-root exclusions from trusted host state. Add a binary-safe bounded streaming subprocess helper beside Heart's Git preparation. Reuse its policy and separately test each new subcommand.",
+            "Use the existing hardened Git preparation, bounded NUL-delimited enumeration and no network, filters or hooks. Check path components, descriptor identity, sizes, real containment, symlinks, junctions, hard links and special files. Direct non-Git directory use stays inside the engine.",
+            "Hash accepted bytes in deterministic relative-path order. Record stable omissions by reason. Detect additions, changes and deletions during capture, retry once, then refuse an unstable publication. Cap file, byte, depth, time and diagnostic work. Exclude both Painter stores and the standalone output path. Never feed an excluded path to a watcher.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/engine.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter/src/source packages/heart-server/src/painter",
+          "coverage": "F07 and F08 must include same-size edits, ignored and untracked files, nested worktrees, credential markers, unsafe file types, TOCTOU replacements and platform cases. No read can escape the source or modify its index."
+        }
+      }
+    },
+    {
+      "id": "p04-resolve",
+      "title": "P04 · Extract systems, symbols and static dependencies",
+      "order": 4,
+      "dependsOn": ["p02-workspace"],
+      "status": "plan",
+      "spec": {
+        "goal": "Implement the ownership tree, JavaScript and TypeScript syntax adapter, bindings and resolver over a supplied inventory. Differentiate deployable systems, workspace packages, modules, declarations, direct calls and unknown references.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own packages/painter/src/adapters/js, ownership and resolver modules. Support optional strict .boof/painter.json data with explicit ownership, safe alias bindings and further exclusions. No script evaluation or external config. Implement serviceRules with exact directory segment services and filename stem suffixes -service and Service by default. Keep code-role, deployed boundary and method distinct.",
+            "Handle nested workspaces, literal directories, inferred entry points, single-package fallbacks, duplicate names, nearest TS paths, exports patterns, .js to .ts, barrels, mixed type imports, literal lazy imports and simple unshadowed lexical calls. Accept bounded owner labels, receiver declarations and named file, process or IPC resources with config evidence. Split nested applications using evidenced local build roots, admitted HTML module entries and CLI exports, even with no Painter config. Include bin, Facedisk ui and cli. Expose both local dependencies and devDependencies separately from imports.",
+            "Use stable prefixed IDs independent of line numbers. Bind every assertion to rule and source ranges. Separate tests, fixtures, declarations and dynamic gaps. Unsupported languages get inventory and explicit coverage. Resolve immutable object members and one awaited typed local through explicit Promise<T> returns. Dynamic dispatch, shadowing and ambiguity stay unresolved. Test the common language adapter contract with a fake second language and document Python integration. Isolate the pinned syntax diagnostic guard. Fail closed on missing diagnostics.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/engine.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter",
+          "coverage": "F02, F05 and F06 cover aliases, competing exports, file roles, isolated boundaries and loops. Verify a type-only Desktop import stays type-only and Facedisk UI and CLI are distinct. F13 checks local manifest equality, service classification, literal overrides, precedence and three service links."
+        }
+      }
+    },
+    {
+      "id": "p05-navigation",
+      "title": "P05 · Integrate the first technical destination",
+      "order": 5,
+      "dependsOn": ["p02-workspace"],
+      "status": "plan",
+      "spec": {
+        "goal": "Mount a feature-gated lazy Painter page above Overview with a whole-project default and typed links. Preserve Home, Overview, wizard and command behavior and make the page usable when no coding agent is ready.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Facedisk React, Vite, existing route and session primitives, lazy React Flow and Dagre for graph views.",
+        "rules": {
+          "do": [
+            "Own the Facedisk navigation and a test-only navigable map fixture, including App.tsx, route, location, useRoute, leave-guard, Doctor, shell, home, overview and palette. Add dev-only Playwright, test:painter:ui and an isolated local server fixture. Use a typed capability stub until P10. Leave client permissions, whoami and registry edits to P09 and P10.",
+            "Use p/<pid>/painter, /n/<id>, /e/<from>~<to>, /pair/<a>~<b> and /impact/<id> under that base. Preserve validated at, inside, rel, task, side and view filters. Preserve the five-segment fallback and relative document base.",
+            "Use the explicit Painter link on project cards, the existing mobile Home logo and an accessible phone destination. Drop entity state on project switch. Exempt only the absent-agent gate, never credentials, Git or data-root failure. Pass no selection to Concierge. Put Painter first with Diagram as a palette keyword. Use the five mobile slots, Home logo and conditional adjacent Stories link in docs/painter/experience.md. Do not edit the remote Story Forge worktree or add a dependency on its files.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/experience.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, Playwright and isolated build fixtures",
+          "run": "npx vitest run packages/facedisk/ui/src/lib packages/facedisk/ui/src/home packages/heart-server/src/server/ui-document.test.ts && npm run typecheck && npm run test:painter:ui",
+          "coverage": "Test A1 and A8 navigation with fixture node and connection links, reload under /boof/, switches, inaccessible projects, wizard exemption, empty project, no-agent Doctor path and retained legacy outcomes. Include keyboard and phone shell tests. Live data, pair, task and revocation tests follow in P11 to P18. Add A14 shell variants using fake Stories presence and absence."
+        }
+      }
+    },
+    {
+      "id": "p06-http",
+      "title": "P06 · Prove caller-to-handler HTTP relationships",
+      "order": 6,
+      "dependsOn": ["p04-resolve"],
+      "status": "plan",
+      "spec": {
+        "goal": "Join explicit clients, destinations and mounted receivers with field-level evidence. Prove Boof's Web UI to Heart Server task diff without executing the target application or relying on operation names as answers.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own packages/painter/src/adapters/http, openapi and the separately tested Boof registry adapter. Bound syntax interpretation. Resolve literal fetch and tested wrappers, path helpers, verb, mount, receiver and auth scope.",
+            "Trace getTaskDiff through http, T, P, V1 and fetch. Connect defineOp records through registry, mountOps and /api. Show GET /api/v1/projects/{projectId}/tasks/{taskId}/diff with tasks:read, input, result, relevant errors and both source locations. Detect mismatches with local OpenAPI JSON. Resolve document bases at / and /boof/, await requireProject's declared type and follow the selected svc.taskDiff member. Capture simple OpError cases, Zod output and verified route tests. Establish the conditional same-origin binding on stock Boof via the uiDir handoff, UI document and co-mounted router.",
+            "Keep aliases distinct from actual client calls. Group repeated sites without merging distinct operations or reverse callbacks. Computed or conflicting values remain unknown. Unknown origin, method or unmounted route cannot be reported as a verified match. Prove method defaults through the options spread at this call site. Separate the conditional 401 key-rotation retry from unknown network behavior.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/engine.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter",
+          "coverage": "Use F03 and the Boof trace with mount, method, origin and schema mutations. Test no phantom HTTP edges for F01. Include unsupported wrapper, recursion caps and secret-redaction assertions."
+        }
+      }
+    },
+    {
+      "id": "p07-projection",
+      "title": "P07 · Preserve evidence through aggregation and drill-down",
+      "order": 7,
+      "dependsOn": ["p04-resolve"],
+      "status": "plan",
+      "spec": {
+        "goal": "Project a canonical graph into one readable level and an equivalent list. Keep children, internal links, incoming and outgoing outside neighbors and a lossless explanation for every directed bundle.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own packages/painter/src/queries projection, detail and index builders. Keep output DTOs independent of layout. Project owner IDs once at each scope and preserve the original relation and site IDs.",
+            "Return distinct relation, operation, site and declaration counts. Filter roles and channels before grouping. Test inverse directions and leaf behavior. Support containers, cycles, self references, isolates and deterministic overflow groups. Support Systems, Packages and Services only, using the original ordered file-pair count for imports. Add the paged all-descendants file index, immediate two-way leaf totals and separate removed-history rows.",
+            "Define stable cursor ordering tied to snapshot, grouping and filters. Include exact hidden counts and accessible list equivalents. Bound response and index sizes. Validate membership before detail resolution. Bind transient group IDs to the exact projection. Validate synthetic memberships server-side.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/engine.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter",
+          "coverage": "Prove F01, F03 and F06 conservation at every level. Test reverse-only links, test and type filters, stale cursors, duplicates, empty scopes and aggregate-to-detail count equality. Verify F13 and A11 filters, aliases, absent services and no guessed direct edges through hidden modules."
+        }
+      }
+    },
+    {
+      "id": "p08-refresh",
+      "title": "P08 · Reconcile facts and publish immutable maps",
+      "order": 8,
+      "dependsOn": ["p03-capture", "p04-resolve"],
+      "status": "plan",
+      "spec": {
+        "goal": "Implement repeatable standalone check and paint, cache reuse, complete relinking, protected checkout history, per-owner edits and private atomic publication. Maintain the same engine for the shop and real projects.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own packages/painter/src/reconcile, the portable CLI behavior, Heart paths, backup, lifecycle invalidation, Painter storage, authorized watcher and worker coordinator. Follow boof.md and engine.md. Leave registry changes to P10.",
+            "Use per-project single flight and distinct cross-process scan and lifecycle locks. Check generation and permissions before atomic pointer replacement. Bound staging, watchdogs, queues, cancellation and retention. Keep checkout separate from task state. Support bounded foreground Follow saves hints, coalescing, a final check during concurrent edits and complete teardown.",
+            "Preserve every x/y, note and pin through update. Keep removed nodes and relations across paints and restore matching IDs. Separate durable catalogs and revision-checked owner edits from graph bytes. Never write on no change. Safely convert v1 and reject malformed files. Omit painter cache from both backup modes and protect painter-edits as secret in PRIVATE_SUBDIRS.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/boof.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter packages/heart-server/src/painter packages/heart/src/backup.test.ts packages/heart/src/project-store.test.ts",
+          "coverage": "Exercise F07, F08, F10, F12 and F14. Compare warm/cold output. Test cache clear, migration, coordinates at each level, owner isolation, 409 conflict, crash and purge, watcher silence for data writes, two backup modes and restore. Retain the last valid graph on failures. Verify guarded reattachment of an orphaned edit after a rename and undo."
+        }
+      }
+    },
+    {
+      "id": "p09-policy",
+      "title": "P09 · Gate graph access and excerpt access independently",
+      "order": 9,
+      "dependsOn": ["p02-workspace"],
+      "status": "plan",
+      "spec": {
+        "goal": "Establish Painter capability and security policy before serving repository facts. Keep the feature disabled until its own release gate. Clients must not acquire access by holding an unrelated Boof permission.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own scope definitions, client permission labels and ordering, capability exposure in whoami, shared requirePainterAccess policy and related default-scope, parity and auth tests. Coordinate source-root access with the existing registration policy. Own the optional painter.enabled setting and effective server gate. Default off through pilot. P05 only consumes a stub.",
+            "Require projects:read and painter:read plus project membership. Require trusted status and painter:refresh for analysis or watching, painter:edit for private edits and painter:source for excerpts. Require tasks:read on every task-specific action. Use explicit AND checks as defineOp arrays mean any. Apply registration root restrictions to non-operator clients.",
+            "Keep admin implication without bypassing project restrictions. Include browser and desktop operator semantics. Avoid default grants from broad scope lists, MCP, remote setup or Concierge. Update schemas, allowed lists, docs snapshots and generated harness when affected. Specifically exclude painter scopes from MCP_REVIEW_SCOPES, update the exact UI scope names and tests. Existing trusted local administrator and desktop operator retain normal implicit access.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/boof.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/heart-server/src/server/security.test.ts packages/heart-server/src/concierge/policy.test.ts packages/facedisk/ui/src/lib/clients.test.ts packages/heart-server/src/painter && npm run typecheck",
+          "coverage": "Test missing each scope, revocation, project leakage and trust restrictions. Verify no file or worker access before authorization. Preserve CLI and browser session behavior. Only explicitly authorized MCP clients may access the new operation."
+        }
+      }
+    },
+    {
+      "id": "p10-core-api",
+      "title": "P10 · Serve scoped snapshots and verifiable connections",
+      "order": 10,
+      "dependsOn": ["p06-http", "p07-projection", "p08-refresh", "p09-policy"],
+      "status": "plan",
+      "spec": {
+        "goal": "Register exactly one painter.run operation with status, paint, view, node, connection, coverage, evidence and save actions initially. Complete the same union in P14 and P15. Keep work off the Hono event loop and all results bounded.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own Heart Server service composition, one defineOp entry, registry, typed errors, runPainter client, op-coverage, CLI parity, MCP policy tests, OpenAPI and reference generation. Use a strict outer object and nested action discriminator with the matching result. Delegate every call to the same guarded handler.",
+            "Require project, generation, owner, root, source, publication and membership checks. Use both existing POST mounts, authorized bounded status waits, coalesced paint, optimistic save revisions, no-store, typed conflicts and last-valid recovery. Keep excerpts opt-in with a fresh hash, permission and 12-line, 4 KiB cap. Supply linked tests and coverage.",
+            "Expose boof_run_painter to explicitly authorized MCP users with conservative WRITE annotation. Keep Concierge closed. Ensure all transports enforce the action-specific checks. Scope read-only POST behavior to the client cache. Match one op-coverage entry in registry order with tested API wrapper and caller. Regenerate artifacts after each action change.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/boof.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/heart-server/src/painter packages/heart-server/src/server/contract.test.ts packages/heart-server/src/server/op-coverage.test.ts packages/heart-server/src/api/openapi.test.ts bin/src/parity.test.ts && npm run typecheck",
+          "coverage": "Verify cold, warm and no-op, watch and edit conflicts, stale evidence, expired publication, hostile cache and no source-path parameters. Test both REST mounts, CLI, project-pinned and unpinned MCP, direct execution, OpenAPI, no idempotency replay leak and shutdown."
+        }
+      }
+    },
+    {
+      "id": "p11-first-map",
+      "title": "P11 · Ship the first internal end-to-end map behind the switch",
+      "order": 11,
+      "dependsOn": ["p05-navigation", "p10-core-api"],
+      "status": "plan",
+      "spec": {
+        "goal": "Join the real service to the first technical page. A user with no working agent must be able to open the whole map, drill into a service, inspect an arrow and explain Boof's task diff from the UI.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Facedisk React, Vite, existing route and session primitives, lazy React Flow and Dagre for graph views.",
+        "rules": {
+          "do": [
+            "Own the lazy Painter page, source status hook, one-level layout, custom edge, accessible list, node inspector, connection inspector and evidence display. Complete exact op-coverage caller names. Use Boof tokens and existing primitives. Add editable notes, position and pin persistence, removed-item history, save-conflict UX and working minimap with measured node dimensions.",
+            "Show Paint now and opt-in Follow saves with last-good state. Never show a prior project. Add Systems, Packages and Services only, arrow direction, user movement, Fit, Back, Up, breadcrumb and a Files index. Reach any file's incoming and outgoing links within three clicks. Place labels with measured bounds and sorted layout. Repaint must retain coordinates, notes and pins.",
+            "Every arrow needs a visible Details button and a keyboard/list equivalent. Separate HTTP operations, sites, imports and declarations. Display field evidence, missing information and failures. Reproduce the getTaskDiff caller, mounted handler, scope, file list, missing patch, tests and no unknown claim presented as fact.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/experience.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, Playwright and isolated build fixtures",
+          "run": "npx vitest run packages/facedisk/ui/src/painter packages/heart-server/src/server/op-coverage.test.ts && npm run typecheck && npm run build:server && npm run test:painter:ui",
+          "coverage": "Exercise A1, A2, A3, A5 and A11 to A14 for the available channels. Find tasks.diff through an arrow. Verify minimap markers and viewport interaction, long chains, every save, reload, keyboard, stale responses, no model or external requests. Search follows in P14 and task repaint in P16. Check return to overview, Resume and manual edit reattachment."
+        }
+      }
+    },
+    {
+      "id": "p12-queries",
+      "title": "P12 · Compute pair, search, test and impact answers",
+      "order": 12,
+      "dependsOn": ["p11-first-map"],
+      "status": "plan",
+      "spec": {
+        "goal": "Implement point-and-click queries over published facts. Provide a reason for every path, shared resource and test suggestion. Keep call chains distinct from architectural connectivity.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own engine queries and indexes for pair, search, impact and tests. Extend projection DTOs with typed results suitable for browser and server without depending on UI code.",
+            "Return both ordered directions, shared resources and bounded, cycle-safe paths for any disjoint pair, including no direct link. Default three hops, maximum five, five shortest paths per direction and explicit caps. Preserve underlying hop IDs and require continuous bindings for a call chain.",
+            "Index path, name, symbol, operation, event and route. Search by exact, prefix and substring matches without user regex. For impact use reverse adjacency and direct versus transitive labels. Suggest tests separately from evidenced test links. No passing-test or breakage claims from static analysis.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/engine.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter",
+          "coverage": "Exercise F03, F05, F06 and F11. Confirm an indirect-only pair, an unknown endpoint and two consumers of one store cannot be mistaken for direct calls. Verify bounded ranking and stable pagination."
+        }
+      }
+    },
+    {
+      "id": "p13-channels",
+      "title": "P13 · Add stream, broker and shared-resource evidence",
+      "order": 13,
+      "dependsOn": ["p11-first-map"],
+      "status": "plan",
+      "spec": {
+        "goal": "Extend communications analysis to a fetch-based SSE example and one tested literal publish/subscribe integration with explicit broker identity. Represent declared resources and unsupported dynamic interactions honestly.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own adapter modules for SSE, broker and store bindings and additive facts in the existing discriminated channel types. Keep extension interfaces independent of layout and target code.",
+            "Trace useLive.ts through sse.ts to the mounted events handler. Track subscription and event delivery independently. Join publisher to channel to subscriber using shared identity and topic, identifying fan-out. Treat declared store reads and writes as distinct interactions.",
+            "Expose unknown retries, ordering, delivery semantics and dynamic endpoints. Avoid embedded secrets, arbitrary hostnames or raw body data. Respect role filters, coverage accounting and deterministic incremental relinking.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/engine.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter",
+          "coverage": "F04 must cover new subscriptions, cross-broker same-name topics, multiple consumers, shared DB use, runtime event gaps and in-process identity collisions. Confirm no fabricated reverse callback."
+        }
+      }
+    },
+    {
+      "id": "p14-exploration",
+      "title": "P14 · Deliver pair comparison, search and impact in the GUI",
+      "order": 14,
+      "dependsOn": ["p12-queries", "p13-channels"],
+      "status": "plan",
+      "spec": {
+        "goal": "Enable Compare, Search, Impact, Tests and Coverage for every supported node and channel. Make related operations and contributing sites reachable with no freeform prompt.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Facedisk React, Vite, existing route and session primitives, lazy React Flow and Dagre for graph views.",
+        "rules": {
+          "do": [
+            "Add pair, impact and search to the same painter.run union and own its generated artifacts and UI clients, PairInspector, ImpactPanel, query filters and search results. Reuse the same authorization and evidence paths as connection inspection.",
+            "Support pair selection by clicking, touch, search and keyboard. Show forward, reverse, mediated and shared sections plus gaps. Preserve the A and B identities on swap and Back. Open individual hops with exactly the same inspector as a map arrow.",
+            "Show callers and tests with source evidence. Keep search snapshot-local and cancel stale work. Scope the read-only POST exception to client invalidation. Handle overflow, no results and conflicting sources. Preserve all registry and CLI tests.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/experience.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, Playwright and isolated build fixtures",
+          "run": "npx vitest run packages/painter packages/facedisk/ui/src/painter packages/heart-server/src/painter packages/heart-server/src/server/op-coverage.test.ts bin/src/parity.test.ts && npm run typecheck && npm run test:painter:ui",
+          "coverage": "Pass A3 to A5, A6 present-state impact and A8 pair history, including the shop pair and Boof stream. Verify identical information through keyboard and list view, no new model calls, no duplicate history transitions and no leaked search terms. Task deletions follow in P16."
+        }
+      }
+    },
+    {
+      "id": "p15-comparison",
+      "title": "P15 · Build task comparisons from verified commits",
+      "order": 15,
+      "dependsOn": ["p14-exploration"],
+      "status": "plan",
+      "spec": {
+        "goal": "Add a task-specific publication with immutable before and after graphs anchored to the task's real base and head. Keep live worktree data out of committed relationship claims.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own the minimal shared task reference resolver, immutable Git object source, engine comparison and the changes action of painter.run plus context checks for all earlier queries. Update generated docs, CLI and client types. Own the verified non-migrating runner read path and dated file-only observations from authorized refresh.",
+            "Treat taskReviewInfo's log SHA as untrusted. Resolve a unique local commit and verify ancestry of the pinned head. Label log provenance. Only with no recorded candidate allow an estimated, unique verified merge base. Invalid or unrelated history is unavailable, never zero changes. Use P03's bounded binary helper for local ls-tree and cat-file, without checkout, downloads, filters or raw worktree metadata.",
+            "Diff semantic fields independently of line moves. Compute impact from former and new consumers, mark incomplete comparisons indeterminate and preserve before-side evidence. Bind publications to the task and require tasks:read even if the request omits taskId. No anonymous or cross-project retrieval. Never request a full patch or let record upgrades write during Painter access. Test a legacy 0.4.1 sidecar and index remain byte-identical.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/boof.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/heart-server/src/server/task-diff.test.ts packages/heart/src/git.test.ts packages/heart-server/src/painter packages/painter && npm run typecheck",
+          "coverage": "F09 and F10 cover deleted branches, unrelated histories, moving refs, renames, corrupted worktree records, partial captures, scope bypass attempts and custom worktree roots. Re-run the existing task-diff tests unmodified for behavior. Verify all 12 actions in generated schema, CLI and scoped MCP variants."
+        }
+      }
+    },
+    {
+      "id": "p16-task-review",
+      "title": "P16 · Connect Painter to task Changes and plan goals",
+      "order": 16,
+      "dependsOn": ["p15-comparison"],
+      "status": "plan",
+      "spec": {
+        "goal": "Add Map changes to task Changes and a task source picker to Painter. Let a reviewer select added, removed or changed interactions and return to the exact authorized task and file context.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Facedisk React, Vite, existing route and session primitives, lazy React Flow and Dagre for graph views.",
+        "rules": {
+          "do": [
+            "Own ChangesTab, ChangesPanel, authorized task and plan navigation, Painter change review, typed wrappers and op-coverage. Keep the existing diff, live stream and task editing behavior intact.",
+            "Mark comparison sides, base provenance and branch. Use the verified changes action file list and oldPath for live highlights. Full patches stay in Changes. A combined list must say it includes uncommitted edits. Do not infer changed relationships from patch text. Show missing, stale or unsafe records clearly. Do not overlay a mismatched diff. Display both base and head commit IDs and label verified log ancestry versus estimated merge base. Preserve the warning when tasks.diff reports a separate leftovers branch. Exclude it from this comparison.",
+            "Recheck task and plan permissions for navigation. Keep explicit source and snapshot in local history. Use the existing live events to coalesce a single recheck of an active task after verified changes or completion. Do not query every task or replace the checkout with a worktree. Clear all private state on identity change.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/experience.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, Playwright and isolated build fixtures",
+          "run": "npx vitest run packages/facedisk/ui/src/painter packages/facedisk/ui/src/lib/route.test.ts packages/heart-server/src/server/op-coverage.test.ts && npm run typecheck && npm run test:painter:ui",
+          "coverage": "Pass A6, A7 and A8 for committed and live task states, truncated patch, unavailable merge-base, denied access, stale links, file return and project switch. No approvals, branch changes or task creation from review. Include A13 on task completion, reconnect and duplicate events."
+        }
+      }
+    },
+    {
+      "id": "p17-accessibility",
+      "title": "P17 · Verify every journey by keyboard, phone and list",
+      "order": 17,
+      "dependsOn": ["p16-task-review"],
+      "status": "plan",
+      "spec": {
+        "goal": "Finish the shell, diagrams, overlays and states for keyboard, touch, low vision and assistive technology. Demonstrate that every connection and every question is answerable without drag, hover, prompts or a mouse.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Facedisk React, Vite, existing route and session primitives, lazy React Flow and Dagre for graph views.",
+        "rules": {
+          "do": [
+            "Extend P05's Playwright harness, test:painter:ui script, network traps and isolated fixtures. Own the accessibility pass and responsive layout fixes. Coordinate additional dev-only tooling with packaging.",
+            "Use Playwright with stable role and name selectors. Verify explicit accessible names, escape and focus return, focus order, reduced motion, high contrast, dark mode and both directions of reciprocal bundles. Audit arrow-label intersections at supported zooms. Provide the equivalent list even if canvas fails. Enforce the three-click file path, nonempty minimap, readable long chains, keyboard note and pin editing and both Stories variants.",
+            "Exercise 320 px and 420 px phones, 200% zoom, keyboard only, touch and desktop. Include screen reader review. Block any external requests, assistant invocations, background task actions or unauthorized data flashes. Report any manual checks still pending.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/experience.md plus verification.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, Playwright and isolated build fixtures",
+          "run": "npm run test:painter:ui && npx vitest run packages/facedisk/ui/src && npm run typecheck",
+          "coverage": "Run A1 through A14 with agents disabled, both under a subpath and at the root. Record reproducible browser, keyboard and manual screen reader results. A failed manual check blocks promotion."
+        }
+      }
+    },
+    {
+      "id": "p18-hardening",
+      "title": "P18 · Prove privacy, failure recovery and lifecycle cleanup",
+      "order": 18,
+      "dependsOn": ["p16-task-review"],
+      "status": "plan",
+      "spec": {
+        "goal": "Attempt to invalidate the trust and lifecycle assumptions with hostile fixtures. Enforce safe degradation under denial, tampering, cancellation, conflicting processes, policy changes and incomplete publication.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own the server, Heart and host integration test matrix and narrow fixes to access checks, source capture, transport, storage and lifecycle. Keep renderer and benchmark changes in their own goals.",
+            "Exercise all 12 actions in one operation on both mounts plus CLI, scoped and unscoped MCP, desktop and browser. Test missing each permission, mixed project and task IDs, revocation during a response, source hash mismatch, no-store, idempotency, disabled capability and backup behavior. Include seeded secrets and injected markup.",
+            "Prove bounded source and subprocess work across platforms, cross-process single writer, waiter cancellation, generation-fenced publication, private file modes, quota cleanup, restart, rebind, archive, removal and purge. Recheck all released content after access changes. Include owner separation, notes conflicts, restored tombstones, cache-free backup, no-secrets backup and source watch cleanup.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/verification.md and delivery.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/heart-server packages/heart packages/painter/src/source bin/src/parity.test.ts && npm run typecheck",
+          "coverage": "Run F07 to F10, F12, F14, A8, A9, A12 and A13 under adverse schedules. Require zero unauthorized reads, writes or secret material returned. Preserve the previous valid graph and ordinary Boof behavior through each failure."
+        }
+      }
+    },
+    {
+      "id": "p19-performance",
+      "title": "P19 · Measure accuracy and scale against release budgets",
+      "order": 19,
+      "dependsOn": ["p16-task-review"],
+      "status": "plan",
+      "spec": {
+        "goal": "Establish reproducible analysis, projection and query budgets with held-out examples. Ship a benchmark and an accuracy report that exposes omissions and demotes unsupported conclusions.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Private @boof/painter library, syntax-only JS/TS, typed facts, bounded queries and synthetic repositories.",
+        "rules": {
+          "do": [
+            "Own deterministic generators, benchmark fixtures, analyzer performance and query indexes, plus a new script under packages/painter/bench. Keep changes outside capture, host authorization, UI and shared manifests unless coordinated with those owners.",
+            "Run the Boof and dense F11 baselines at least 20 times per case with documented hardware. Measure cold and warm time, byte counts, main thread stalls, worker memory, initial payload size and cache hit rate. Treat ceilings and correctness as simultaneous requirements. Add one-file and burst-save latency, exact no-op byte and mtime checks, long-chain and 400-node UI measurements.",
+            "Check every labeled case and negative. Include at least 50 real predictions across two independent permitted repositories if available. Track precision and recall by channel. Investigate false positives and record unsupported cases explicitly. Keep benchmark input and output free of private code. Require the owner-confirmed service pairs and independent per-revision package.json set equality. Keep real source assessment outside the fake-only suite.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/verification.md and delivery.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, temporary fixtures and TypeScript",
+          "run": "npx vitest run packages/painter && npx tsx packages/painter/bench/run.ts --runs 20 && npm run typecheck",
+          "coverage": "Compare shuffled and incremental runs against clean canonical bytes. Require F13, F14, A5, A9, A11 and A13, the p95 budgets and all fixture labels. Any unavailable measurement must be named and assigned before promotion."
+        }
+      }
+    },
+    {
+      "id": "p20-release",
+      "title": "P20 · Verify distribution, compatibility and the pilot release",
+      "order": 20,
+      "dependsOn": ["p17-accessibility", "p18-hardening", "p19-performance"],
+      "status": "plan",
+      "spec": {
+        "goal": "Integrate the verified branches and prepare an opt-in pilot. Produce a go or no-go record for enabling Painter by default. Keep all packaging and smoke tests local or in approved CI. Actual publishing and rollout are separate operator decisions.",
+        "stack": "TypeScript, Node 22.22+ and the CI-pinned Bun lockfile. Boof workspaces, Heart, Heart Server defineOp, Facedisk clients, CLI and staged Electron where relevant.",
+        "rules": {
+          "do": [
+            "Own final generated reference changes, packaging parity, compatibility, rollback drills, operator documentation, pilot evidence and fixes to integration boundaries. Include production and developer usage, supported channels, known gaps, disable switch and migration for new scopes. Follow docs/painter/prototype.md on the Story Forge overlap. Test both independent and approved combined bases. Do not modify uncommitted changes.",
+            "Verify fresh npm global installation, supported Node, CI Bun, Electron staging and startup on macOS, Windows and Linux. Compare canonical digests for a minimal source. Check proxy prefixes, CLI and disabled capability behavior, old clients, clean/offline startup, no lazy worker imports on unrelated paths and no added background scans. Review direct, transitive and asset licenses and attribution. Verify synthetic demo and scoped CSP with fixtures, no public server changes.",
+            "Require product, accessibility, accuracy, security, scale and usability evidence from verification.md. Document the feature switch, stopping active jobs, preserving data, revoking new scopes before downgrade and rebuilding derived state. Keep default enablement off until the release owner accepts the evidence. Verify the private edits and restore plan, owner-selected service sample and diagram-first experience adjacent to Stories when present.",
+            "This API plan has no unit XML file. Use this goal specification and the approved docs/painter/verification.md and delivery.md in the implementation base. Resolve names against current code. Report tests run, evidence, remaining risks and any cross-unit change."
+          ],
+          "dont": [
+            "Do not execute the analyzed project, send source to a model or network, infer runtime traffic from static evidence, or expose unverified paths or secrets.",
+            "Do not alter active data, enqueue work, change plan XML, publish or touch uncommitted Story Forge work. Use disposable fixtures and fakes only. No commit or push without the owner's request. Any authorized pull request starts as a draft."
+          ]
+        },
+        "tests": {
+          "strategy": "Use fake-only fixtures, add a failing regression case, then verify positive, negative and existing cases. Keep authorized acceptance review separate.",
+          "technology": "Vitest .test.ts, Playwright and isolated build fixtures",
+          "run": "npm run docs:gen && npm run lint && npm run typecheck && npm test && npm run build && npm run test:painter:ui && npm run stage -w @boof/desktop && npm run check:staged-app -w @boof/desktop",
+          "coverage": "Run full CI, regenerated OpenAPI and harness diff, manifest and staging checks, fresh install and offline worker smoke. Record untested platforms and open gates. Never publish or contact users as part of this goal."
+        }
+      }
+    }
+  ]
+}

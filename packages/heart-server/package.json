@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@boof/heart": "*",
+    "@boof/painter": "*",
     "@boof/runner": "*",
     "@boof/owlish": "*",
     "@modelcontextprotocol/sdk": "~1.32.2",

@@ -13,6 +13,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const desktopDir = resolve(here, "..");
 const distDir = join(desktopDir, "dist");
 const uiDistDir = resolve(desktopDir, "..", "facedisk", "ui", "dist");
+const painterWorker = resolve(desktopDir, "..", "painter", "dist", "painter-worker.cjs");
 const appDir = join(desktopDir, "build", "app");
 
 const pkg = JSON.parse(readFileSync(join(desktopDir, "package.json"), "utf8"));
@@ -32,6 +33,7 @@ function need(path, hint) {
 need(join(distDir, "main.js"), "run `npm run build -w @boof/desktop` first");
 need(join(distDir, "preload.js"), "run `npm run build -w @boof/desktop` first");
 need(join(uiDistDir, "index.html"), "run `npm run build -w @boof/facedisk` first");
+need(painterWorker, "run `npm run build -w @boof/painter` first");
 
 const sandboxHelper = resolve(desktopDir, "..", "sandbox-linux", "dist", "boof-sandbox");
 if (process.platform === "linux" && !existsSync(sandboxHelper)) {
@@ -47,6 +49,7 @@ mkdirSync(appDir, { recursive: true });
 cpSync(join(distDir, "main.js"), join(appDir, "main.js"));
 cpSync(join(distDir, "preload.js"), join(appDir, "preload.js"));
 cpSync(uiDistDir, join(appDir, "ui"), { recursive: true });
+cpSync(painterWorker, join(appDir, "painter-worker.cjs"));
 const stagedHelper = copyLinuxSandboxHelper({ helper: sandboxHelper, appDir });
 if (stagedHelper) console.log(`stage-app: sandbox helper -> ${stagedHelper}`);
 

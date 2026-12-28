@@ -225,10 +225,11 @@ export async function loadWorktreeRecord(
   root: string,
   taskId: string,
   workingDir?: string,
+  options: { migrateLegacy?: boolean } = {},
 ): Promise<Worktree | null> {
   let wt = await readMeta(root, taskId);
   if (!wt) return null;
-  if ((!wt.commonDir || !wt.worktreeName) && workingDir) {
+  if ((!wt.commonDir || !wt.worktreeName) && workingDir && options.migrateLegacy !== false) {
     // A record written by 0.4.1 has no trusted git fields. Derive them when git itself lists
     // this directory as the registered worktree of the task branch, then store them.
     const path = join(resolve(root), taskId);

@@ -23,6 +23,8 @@ export const PRIVATE_SUBDIRS = [
   "claude-agent-config",
   "n8n",
   "external-runs",
+  "painter",
+  "painter-edits",
 ] as const;
 
 /** A folder above the data root that others could write to; the root itself may still be private. */

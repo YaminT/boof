@@ -27,6 +27,7 @@ export function ProjectCard({
   busy,
   onTogglePause,
   progressPending = false,
+  painterEnabled = false,
 }: {
   card: HomeCard;
   /** Title of the first running task, when known. */
@@ -36,6 +37,7 @@ export function ProjectCard({
   onTogglePause: () => void;
   /** The runner overview has not arrived yet: show the card with a placeholder for progress. */
   progressPending?: boolean;
+  painterEnabled?: boolean;
 }) {
   const { project } = card;
   const overview = formatRoute({ name: "overview", pid: project.id });
@@ -50,6 +52,15 @@ export function ProjectCard({
       className="focus-within:ring-ring/50 relative flex min-h-[176px] flex-col gap-2 rounded-[10px] border border-line bg-surface p-4 focus-within:ring-2 hover:border-accent-brand/50"
     >
       <div className="flex items-start gap-2">
+        {painterEnabled && (
+          <a
+            href={`${overview}/painter`}
+            className="focus-ring relative z-10 inline-flex min-h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-2 text-[length:var(--text-meta)] font-medium text-ink hover:bg-accent"
+            aria-label={`Open Painter for ${project.name}`}
+          >
+            Open Painter
+          </a>
+        )}
         <h3 className="m-0 min-w-0 flex-1 text-[length:var(--text-body)] font-semibold">
           <a
             href={overview}
