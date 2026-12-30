@@ -778,7 +778,13 @@ describe("Painter service publication queries", () => {
       undefined,
       async () => true,
     )) as { state: { revision: number; edits: unknown[] } };
-    expect(reset.state).toEqual({ schema: 1, revision: 2, edits: [] });
+    expect(reset.state).toMatchObject({
+      schema: 1,
+      revision: 2,
+      edits: [],
+      seedVersion: 1,
+      sections: [{ id: "sec_general" }],
+    });
     await expect(
       service.run(
         "fixture-project",
@@ -795,6 +801,37 @@ describe("Painter service publication queries", () => {
         async () => true,
       ),
     ).rejects.toMatchObject({ code: "painter_edit_conflict" });
+    // Add prompt: a normal task whose labels stay within the task limit (50 labels of 100 characters).
+    const created: Array<{ title: string; prompt: string; labels: string[] }> = [];
+    const prompted = (await service.run(
+      "fixture-project",
+      undefined,
+      7,
+      "owner_abcdef",
+      {
+        action: "prompt",
+        at: publication.id,
+        targets: ["r_fixture", "n_source", ...Array.from({ length: 80 }, (_, i) => `n_x${i}`)],
+        text: "Tighten this arrow",
+      },
+      undefined,
+      async () => true,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      async (input) => {
+        created.push(input);
+        return { id: "tighten-this-arrow" };
+      },
+    )) as { taskId: string };
+    expect(prompted.taskId).toBe("tighten-this-arrow");
+    expect(created[0]!.labels.length).toBeLessThanOrEqual(50);
+    expect(created[0]!.labels.every((label) => label.length <= 100)).toBe(true);
+    expect(created[0]!.labels).toContain("painter-r_fixture");
+    expect(created[0]!.prompt).toContain("Tighten this arrow");
+    expect(created[0]!.prompt).toContain("Relations:");
+    expect(created[0]!.prompt).toContain("source.ts --import--> target.ts");
   });
 
   it("reattaches a removed node edit only to a current node and restores it with guarded undo", async () => {
@@ -1120,7 +1157,7 @@ describe("Painter service publication queries", () => {
     const at: string = status.current?.id ?? status.publication?.id ?? painted.publication?.id;
     expect(at).toMatch(/^[0-9a-f-]{36}$/);
     const overview = await run({ action: "view", at });
-    expect(overview.projection.nodes.length).toBeGreaterThan(0);
+    expect(overview.projection.cards.length).toBeGreaterThan(0);
     // A2: find the diff operation through search, then reach its arrow.
     const found = await run({ action: "search", at, term: "getTaskDiff" });
     expect(found.items.map((row: { label: string }) => row.label)).toContain("getTaskDiff");
@@ -1160,7 +1197,7 @@ describe("Painter service publication queries", () => {
     // A5: static evidence never claims runtime traffic.
     expect(text).toContain("static-evidence-only-no-runtime-observation");
     const overviewAgain = await run({ action: "view", at });
-    expect(overviewAgain.projection.nodes.length).toBeGreaterThan(0);
+    expect(overviewAgain.projection.cards.length).toBeGreaterThan(0);
   });
 
   it("serves bounded pair, snapshot-local search and evidence-backed impact queries", async () => {
@@ -1435,4 +1472,529 @@ describe("Painter service publication queries", () => {
       ),
     ).rejects.toMatchObject({ code: "painter_evidence_stale" });
   });
+});
+
+it("serves declared module views, scoped lists and queries; preserves metadata after invalid/changed declarations", async () => {
+  const root = await mkdtemp(join(tmpdir(), "painter-modules-service-"));
+  const checkout = join(root, "checkout");
+  await mkdir(checkout);
+  const service = new PainterService(root);
+  try {
+    const publication = await publishPainterSnapshot(root, {
+      projectId: "shop",
+      generation: 1,
+      graphBytes: Buffer.from(JSON.stringify(graph)),
+      stillAuthorized: async () => true,
+    });
+    const at = publication.id;
+    const modules = [
+      { id: "sec_source", name: "Source", purpose: "Source work", bindings: [], parentId: null },
+      { id: "sec_target", name: "Target", purpose: "Target work", bindings: [], parentId: null },
+    ];
+    await writeFile(
+      join(checkout, "painter.modules.json"),
+      JSON.stringify({ version: 1, modules }),
+    );
+    const run = (request: any) =>
+      service.run(
+        "shop",
+        checkout,
+        1,
+        "owner_a1",
+        request,
+        new AbortController().signal,
+        async () => true,
+      ) as Promise<any>;
+    const initial = await run({ action: "view", at, scope: "overview" });
+    expect(initial.projection.cards.every((c: any) => c.kind === "module")).toBe(true);
+    const status = await run({ action: "status" });
+    await run({
+      action: "save",
+      at,
+      expectedRevision: status.ownerState.revision,
+      patch: {
+        kind: "sections",
+        sections: [
+          {
+            id: "sec_source",
+            label: "Source",
+            purpose: "Source work",
+            parentId: null,
+            members: [],
+            assignments: ["n_source", "n_test"],
+            bindings: [],
+            exclusions: [],
+          },
+          {
+            id: "sec_target",
+            label: "Target",
+            purpose: "Target work",
+            parentId: null,
+            members: [],
+            assignments: ["n_target"],
+            bindings: [],
+            exclusions: [],
+          },
+        ],
+      },
+    });
+    const view = await run({ action: "view", at, scope: "overview" });
+    expect(view.projection.cards).toHaveLength(2);
+    expect(view.projection.bundles).toHaveLength(1);
+    const files = await run({ action: "files", at, scope: "sec_source", pageSize: 1 });
+    expect(files.total).toBe(2);
+    expect(files.nextCursor).toBeTruthy();
+    expect(
+      (
+        await run({
+          action: "files",
+          at,
+          scope: "sec_source",
+          pageSize: 1,
+          cursor: files.nextCursor,
+        })
+      ).items,
+    ).toHaveLength(1);
+    await expect(
+      run({ action: "files", at, scope: "sec_target", cursor: files.nextCursor }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(
+      (await run({ action: "connection", at, fromId: "sec_source", toId: "sec_target" })).total,
+    ).toBe(1);
+    expect(
+      (await run({ action: "pair", at, a: "sec_source", b: "sec_target" })).answer.forward.direct,
+    ).toHaveLength(1);
+    expect(
+      (await run({ action: "impact", at, sectionId: "sec_target" })).answer.items.some(
+        (i: any) => i.nodeId === "n_source",
+      ),
+    ).toBe(true);
+    expect((await run({ action: "section", at, sectionId: "sec_source" })).section.fileCount).toBe(
+      2,
+    );
+    expect(
+      (await run({ action: "search", at, scope: "overview", term: "source" })).items.length,
+    ).toBeGreaterThan(0);
+    await writeFile(join(checkout, "painter.modules.json"), "invalid");
+    expect((await run({ action: "coverage", at })).moduleDeclaration.status).toBe("invalid");
+    expect((await run({ action: "view", at, scope: "overview" })).projection.cards).toHaveLength(2);
+    await writeFile(
+      join(checkout, "painter.modules.json"),
+      JSON.stringify({ version: 1, modules: modules.map((m) => ({ ...m, name: "Changed" })) }),
+    );
+    expect((await run({ action: "view", at, scope: "overview" })).moduleDeclaration.status).toBe(
+      "changed",
+    );
+  } finally {
+    service.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("projects the real shop's exact overview, Checkout, Order and complete inventory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "painter-shop-modules-"));
+  const checkout = join(root, "shop");
+  await cp(fileURLToPath(new URL("../../../../examples/painter-shop", import.meta.url)), checkout, {
+    recursive: true,
+  });
+  const service = new PainterService(root);
+  const run = (request: any) =>
+    service.run(
+      "shop",
+      checkout,
+      1,
+      "owner_a1",
+      request,
+      undefined,
+      async () => true,
+    ) as Promise<any>;
+  try {
+    const painted = await run({ action: "paint", mode: "rebuild" }),
+      at = painted.publication.id;
+    const overview = await run({ action: "view", at, scope: "overview" });
+    expect(overview.projection.cards.map((c: any) => [c.label, c.fileCount]).sort()).toEqual([
+      ["Auth", 5],
+      ["Cart", 5],
+      ["Catalog", 5],
+      ["Checkout", 8],
+      ["Notifications", 4],
+      ["Payments", 5],
+    ]);
+    expect(overview.projection.bundles).toHaveLength(7);
+    const checkoutView = await run({ action: "view", at, scope: "sec_shop_checkout" });
+    expect(checkoutView.projection.cards.map((c: any) => [c.label, c.fileCount]).sort()).toEqual([
+      ["Order", 3],
+      ["Tests", 3],
+      ["Validation", 2],
+    ]);
+    expect(checkoutView.projection.boundaries).toHaveLength(4);
+    const order = await run({ action: "view", at, scope: "sec_shop_checkout_order" });
+    expect(order.projection.cards).toHaveLength(3);
+    expect(order.projection.boundaries).toHaveLength(4);
+    expect(order.projection.boundaries.find((b: any) => b.kind === "more").sectionIds).toHaveLength(
+      3,
+    );
+    expect((await run({ action: "files", at })).total).toBe(36);
+    expect((await run({ action: "files", at, category: "project" })).total).toBe(4);
+  } finally {
+    service.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+describe("draft intents, one idempotent task per batch, and durable task badges", () => {
+  it("runs the stale-price Connect Checkout Order → Catalog journey end to end", async () => {
+    const root = await mkdtemp(join(tmpdir(), "painter-shop-drafts-"));
+    const checkout = join(root, "shop");
+    await cp(
+      fileURLToPath(new URL("../../../../examples/painter-shop", import.meta.url)),
+      checkout,
+      { recursive: true },
+    );
+    const service = new PainterService(root);
+    const tasks = new Map<
+      string,
+      { id: string; status: string; questions: string; labels: string[]; prompt: string }
+    >();
+    let crashAfterCreate = false;
+    const port = {
+      recordLinks: true,
+      create: async (input: { title: string; prompt: string; labels: string[] }) => {
+        const id = `task-${tasks.size + 1}`;
+        tasks.set(id, {
+          id,
+          status: "draft",
+          questions: "none",
+          labels: input.labels,
+          prompt: input.prompt,
+        });
+        if (crashAfterCreate) {
+          crashAfterCreate = false;
+          throw new Error("connection lost after the task was written");
+        }
+        return { id };
+      },
+      findByLabel: async (label: string) => {
+        const found = [...tasks.values()].find((task) => task.labels.includes(label));
+        return found ? { id: found.id } : null;
+      },
+      list: async () => [...tasks.values()].map(({ prompt: _p, ...rest }) => rest),
+    };
+    const run = (request: any, taskPort: any = port) =>
+      service.run(
+        "shop",
+        checkout,
+        1,
+        "owner_a1",
+        request,
+        undefined,
+        async () => true,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        taskPort,
+      ) as Promise<any>;
+    const summary = (cards: any[], label: string) =>
+      cards.find((card: any) => card.label === label)?.taskSummary;
+    try {
+      const painted = await run({ action: "paint", mode: "rebuild" });
+      let at = painted.publication.id;
+      const listing = await run({ action: "files", at, pageSize: 200 });
+      const idOf = (path: string): string => listing.items.find((i: any) => i.path === path).id;
+      const place = idOf("src/checkout/order/place-order.ts");
+      const placeTest = idOf("src/checkout/tests/place-order.test.ts");
+      const catalog = idOf("src/catalog/catalog.ts");
+      const batch = {
+        batchId: "batch_stale_price_1",
+        title: "Recheck prices before payment",
+        prompt:
+          "Recheck current product prices immediately before payment. Reject a cart whose quoted price is stale; leave the payment gateway untouched.",
+        writeFileIds: [placeTest],
+        contextFileIds: [],
+        verify: ["npm test"],
+        intents: [
+          {
+            id: "int_connect",
+            kind: "addArrow",
+            fromId: place,
+            toId: catalog,
+            sourceFileId: place,
+            targetFileId: catalog,
+            dependencyKind: "import",
+            purpose: "Fetch the current price",
+          },
+          {
+            id: "int_prompt",
+            kind: "prompt",
+            targets: [place, "sec_shop_catalog"],
+            text: "Recheck prices",
+          },
+        ],
+      };
+
+      // Nothing is saved yet; the empty draft has revision 0 and no task exists.
+      expect((await run({ action: "draftGet", at })).draft).toMatchObject({
+        revision: 0,
+        batch: null,
+      });
+      const saved = await run({ action: "draftSave", at, expectedRevision: 0, batch });
+      expect(saved.draft.revision).toBe(1);
+      expect(saved.scope.issues.filter((i: any) => i.level === "error")).toEqual([]);
+      expect(saved.scope.willChange.map((f: any) => f.path)).toEqual([
+        "src/checkout/order/place-order.ts",
+        "src/checkout/tests/place-order.test.ts",
+      ]);
+      expect(saved.scope.contextOnly.map((f: any) => f.path)).toContain("src/catalog/catalog.ts");
+      expect(saved.scope.proposedEndpoints[0]).toMatchObject({
+        fromSectionId: "sec_shop_checkout_order",
+        toSectionId: "sec_shop_catalog",
+      });
+      expect(saved.scope.relationIds).toEqual([]);
+      // A second tab saving against the old revision is rejected, and the text survives.
+      await expect(
+        run({ action: "draftSave", at, expectedRevision: 0, batch: { ...batch, prompt: "other" } }),
+      ).rejects.toMatchObject({ code: "painter_edit_conflict" });
+      expect((await run({ action: "draftGet", at })).draft.batch.prompt).toBe(batch.prompt);
+      // The observed graph is untouched: still 7 bundles, 36 files, no tasks, no draft badge.
+      const before = await run({ action: "view", at, scope: "overview" });
+      expect(before.projection.bundles).toHaveLength(7);
+      expect(summary(before.projection.cards, "Checkout")).toMatchObject({
+        state: "none",
+        total: 0,
+      });
+      expect(tasks.size).toBe(0);
+
+      // Review: a wrong digest or a stale owner revision is rejected with a visible scope.
+      const preview = await run({ action: "draftPreview", at });
+      expect(preview.scope.digest).toBe(saved.scope.digest);
+      expect(preview.stale).toEqual({ source: false, ownerRevision: false, declaration: false });
+      const submitBase = {
+        action: "draftSubmit",
+        at,
+        batchId: batch.batchId,
+        expectedRevision: 1,
+        reviewedScopeDigest: preview.scope.digest,
+      };
+      expect(await run({ ...submitBase, reviewedScopeDigest: "0".repeat(64) })).toMatchObject({
+        submitted: false,
+        reason: "scope_changed",
+      });
+      expect(await run({ ...submitBase, expectedOwnerRevision: 999 })).toMatchObject({
+        submitted: false,
+        reason: "owner_stale",
+      });
+      expect(tasks.size).toBe(0);
+      await expect(run({ ...submitBase, expectedRevision: 0 })).rejects.toMatchObject({
+        code: "painter_edit_conflict",
+      });
+      await expect(run({ ...submitBase }, { recordLinks: true })).rejects.toMatchObject({
+        code: "forbidden_scope",
+      });
+
+      // An interrupted creation (the task was written, the response lost) recovers one task.
+      crashAfterCreate = true;
+      await expect(run(submitBase)).rejects.toThrow("connection lost");
+      expect(tasks.size).toBe(1);
+      const submitted = await run(submitBase);
+      expect(submitted).toMatchObject({
+        submitted: true,
+        replayed: false,
+        taskId: "task-1",
+        taskStatus: "draft",
+        queued: false,
+      });
+      // Double submit / network retry returns the same task; nothing new is created.
+      const replay = await run({ ...submitBase, idempotencyKey: "second-click" });
+      expect(replay).toMatchObject({ submitted: true, replayed: true, taskId: "task-1" });
+      expect(tasks.size).toBe(1);
+      const stored = tasks.get("task-1")!;
+      expect(stored.prompt).toContain(batch.prompt);
+      for (const heading of [
+        "Requested changes (in order):",
+        "Will change:",
+        "Context only (read, do not change):",
+        "Verify:",
+        "Source: Painter snapshot",
+      ])
+        expect(stored.prompt).toContain(heading);
+      expect(stored.prompt).toContain("- src/checkout/order/place-order.ts");
+      expect(stored.prompt).toContain("- run: npm test");
+      expect(stored.labels).toContain("painter");
+      // The association is durable and complete.
+      const association = submitted.association;
+      expect(association.targetSectionIds).toEqual(
+        expect.arrayContaining([
+          "sec_shop_checkout",
+          "sec_shop_checkout_order",
+          "sec_shop_catalog",
+        ]),
+      );
+      expect(
+        association.files.filter((f: any) => f.role === "write").map((f: any) => f.path),
+      ).toEqual(["src/checkout/order/place-order.ts", "src/checkout/tests/place-order.test.ts"]);
+      expect(association.reviewedScope.digest).toBe(preview.scope.digest);
+      expect(association.reviewedScope.snapshot.id).toBe(at);
+      // The submitted batch is immutable and no longer a draft.
+      const after = await run({ action: "draftGet", at });
+      expect(after.draft.batch).toBeNull();
+      expect(after.submissions).toEqual([
+        expect.objectContaining({ batchId: batch.batchId, status: "created", taskId: "task-1" }),
+      ]);
+      await expect(
+        run({ action: "draftSave", at, expectedRevision: after.draft.revision, batch }),
+      ).rejects.toMatchObject({ code: "painter_edit_conflict" });
+
+      // Badges: draft is not queued; Checkout, Order, Tests and Catalog show it, others do not.
+      let overview = await run({ action: "view", at, scope: "overview" });
+      for (const label of ["Checkout", "Catalog"])
+        expect(summary(overview.projection.cards, label)).toMatchObject({
+          state: "draft",
+          total: 1,
+          taskIds: ["task-1"],
+        });
+      expect(summary(overview.projection.cards, "Checkout").counts.queued).toBe(0);
+      for (const label of ["Cart", "Payments", "Auth", "Notifications"])
+        expect(summary(overview.projection.cards, label)).toMatchObject({
+          state: "none",
+          total: 0,
+        });
+      expect(overview.projection.bundles).toHaveLength(7);
+      const interior = await run({ action: "view", at, scope: "sec_shop_checkout_order" });
+      expect(summary(interior.projection.cards, "place-order.ts")).toMatchObject({
+        state: "draft",
+        total: 1,
+      });
+      expect(summary(interior.projection.cards, "receipt.ts")).toMatchObject({ state: "none" });
+      const detail = await run({ action: "section", at, sectionId: "sec_shop_checkout" });
+      expect(detail.section.taskSummary).toMatchObject({ state: "draft", total: 1 });
+      // Queue → running → needs input → done through the task store; badges follow.
+      const status = async (value: string, questions = "none") => {
+        Object.assign(tasks.get("task-1")!, { status: value, questions });
+        overview = await run({ action: "view", at, scope: "overview" });
+        return summary(overview.projection.cards, "Checkout");
+      };
+      expect(await status("pending")).toMatchObject({
+        state: "queued",
+        counts: { queued: 1, draft: 0 },
+      });
+      expect(await status("running")).toMatchObject({ state: "running" });
+      expect(await status("running", "pending")).toMatchObject({ state: "needs_input" });
+      expect(await status("done")).toMatchObject({ state: "done", total: 1 });
+      // A second, legacy label-only task rolls up and dedupes; failed outranks done.
+      tasks.set("task-9", {
+        id: "task-9",
+        status: "failed",
+        questions: "none",
+        labels: ["painter", "painter-sec_shop_catalog"],
+        prompt: "",
+      });
+      overview = await run({ action: "view", at, scope: "overview" });
+      expect(summary(overview.projection.cards, "Catalog")).toMatchObject({
+        state: "failed",
+        total: 2,
+        taskIds: ["task-1", "task-9"],
+      });
+      expect(summary(overview.projection.cards, "Checkout")).toMatchObject({
+        state: "done",
+        total: 1,
+      });
+      // Without task-read rights the status is unavailable, never a leaked count.
+      const hidden = await run({ action: "view", at, scope: "overview" }, { recordLinks: true });
+      expect(summary(hidden.projection.cards, "Checkout")).toEqual({ state: "unavailable" });
+    } finally {
+      service.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("keeps drafts through a repaint and reports stale source and invalid targets", async () => {
+    const root = await mkdtemp(join(tmpdir(), "painter-shop-stale-"));
+    const checkout = join(root, "shop");
+    await cp(
+      fileURLToPath(new URL("../../../../examples/painter-shop", import.meta.url)),
+      checkout,
+      { recursive: true },
+    );
+    const service = new PainterService(root);
+    const port = {
+      recordLinks: true,
+      create: async () => ({ id: "never" }),
+      findByLabel: async () => null,
+    };
+    const run = (request: any) =>
+      service.run(
+        "shop",
+        checkout,
+        1,
+        "owner_a1",
+        request,
+        undefined,
+        async () => true,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        port,
+      ) as Promise<any>;
+    try {
+      let at = (await run({ action: "paint", mode: "rebuild" })).publication.id;
+      const files = (await run({ action: "files", at, pageSize: 200 })).items;
+      const placeTest = files.find(
+        (i: any) => i.path === "src/checkout/tests/place-order.test.ts",
+      ).id;
+      const receipt = files.find((i: any) => i.path === "src/checkout/order/receipt.ts").id;
+      const batch = {
+        batchId: "batch_stale_source_1",
+        prompt: "Tidy",
+        writeFileIds: [placeTest],
+        contextFileIds: [],
+        verify: [],
+        intents: [{ id: "int_del", kind: "deleteCode", fileIds: [receipt], replacement: "inline" }],
+      };
+      await run({ action: "draftSave", at, expectedRevision: 0, batch });
+      await writeFile(join(checkout, "src/checkout/tests/place-order.test.ts"), "// emptied\n");
+      await run({ action: "paint", mode: "rebuild" });
+      // The old publication is gone: the request is refused rather than answered from stale data.
+      await expect(run({ action: "draftGet", at })).rejects.toMatchObject({
+        code: "painter_publication_stale",
+      });
+      at = (await run({ action: "status" })).publication.id;
+      const got = await run({ action: "draftGet", at });
+      expect(got.stale.source).toBe(true);
+      expect(got.draft.batch.batchId).toBe(batch.batchId);
+      // Consumers of the deleted file are write scope: place-order.ts imports receipt.ts.
+      expect(got.scope.willChange.map((f: any) => f.path)).toEqual(
+        expect.arrayContaining([
+          "src/checkout/order/receipt.ts",
+          "src/checkout/order/place-order.ts",
+        ]),
+      );
+      const bad = await run({
+        action: "draftPreview",
+        at,
+        batch: {
+          ...batch,
+          writeFileIds: ["n_gone"],
+          intents: [{ ...batch.intents[0], fileIds: ["n_gone2"] }],
+        },
+      });
+      expect(bad.scope.issues.map((i: any) => i.code)).toContain("unknown_target");
+      expect(
+        await run({
+          action: "draftSubmit",
+          at,
+          batchId: batch.batchId,
+          expectedRevision: 1,
+          reviewedScopeDigest: got.scope.digest,
+          expectedOwnerRevision: got.ownerRevision,
+        }),
+      ).toMatchObject({ submitted: true, taskId: "never" });
+    } finally {
+      service.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

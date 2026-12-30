@@ -26,7 +26,7 @@ function deniedContext(actor: Principal): { ctx: OpContext; getProject: ReturnTy
 }
 
 describe("Painter operation registration", () => {
-  it("registers one scoped painter.run with the fifteen actions", () => {
+  it("registers one scoped painter.run with the twenty-two actions", () => {
     const painter = registry.filter((op) => op.name.startsWith("painter."));
     expect(painter).toHaveLength(1);
     expect(painter[0]?.name).toBe("painter.run");
@@ -40,6 +40,8 @@ describe("Painter operation registration", () => {
       "follow",
       "paint",
       "view",
+      "section",
+      "files",
       "node",
       "connection",
       "pair",
@@ -49,6 +51,11 @@ describe("Painter operation registration", () => {
       "evidence",
       "changes",
       "save",
+      "prompt",
+      "draftGet",
+      "draftPreview",
+      "draftSave",
+      "draftSubmit",
       "reattach",
       "undoReattach",
     ]);
@@ -214,6 +221,27 @@ describe("Painter operation registration", () => {
       "painter:source",
     ],
     ["task changes", { action: "changes", taskId: "task-a" }, "tasks:read"],
+    [
+      "draft save",
+      {
+        action: "draftSave",
+        at: "00000000-0000-0000-0000-000000000000",
+        expectedRevision: 0,
+        batch: null,
+      },
+      "painter:edit",
+    ],
+    [
+      "draft submit",
+      {
+        action: "draftSubmit",
+        at: "00000000-0000-0000-0000-000000000000",
+        batchId: "batch_00000001",
+        expectedRevision: 0,
+        reviewedScopeDigest: "0".repeat(64),
+      },
+      "painter:edit",
+    ],
   ] as const)(
     "denies %s before project or Painter service access without %s",
     async (_label, request, missing) => {
@@ -320,5 +348,158 @@ describe("Painter operation registration", () => {
       ).rejects.toMatchObject({ code: "forbidden_trust" });
       expect(getProject).not.toHaveBeenCalled();
     }
+  });
+});
+
+it("accepts module scopes and atomic metadata, while keeping node identities distinct", () => {
+  const at = "00000000-0000-0000-0000-000000000000";
+  for (const request of [
+    { action: "view", at, scope: "overview" },
+    { action: "view", at, scope: "sec_checkout", density: "strongest" },
+    { action: "section", at, sectionId: "sec_checkout" },
+    { action: "files", at, scope: "sec_checkout", pageSize: 200 },
+    { action: "connection", at, fromId: "sec_a", toId: "sec_b" },
+    { action: "pair", at, a: "sec_a", b: "sec_b" },
+    { action: "impact", at, sectionId: "sec_a" },
+    { action: "search", at, scope: "overview", term: "order" },
+    {
+      action: "save",
+      at,
+      expectedRevision: 0,
+      patch: {
+        kind: "sections",
+        sections: [
+          {
+            id: "sec_a",
+            label: "A",
+            members: [],
+            parentId: null,
+            purpose: "Code",
+            bindings: ["src/a"],
+            assignments: [],
+            exclusions: [],
+          },
+        ],
+      },
+    },
+  ])
+    expect(PainterRunInput.safeParse({ projectId: "shop", request }).success).toBe(true);
+  expect(
+    PainterRunInput.safeParse({
+      projectId: "shop",
+      request: { action: "view", at, inside: "sec_a" },
+    }).success,
+  ).toBe(false);
+  expect(
+    PainterRunInput.safeParse({
+      projectId: "shop",
+      request: { action: "files", at, pageSize: 201 },
+    }).success,
+  ).toBe(false);
+});
+
+describe("draft actions", () => {
+  const at = "00000000-0000-0000-0000-000000000000";
+  const batch = {
+    batchId: "batch_00000001",
+    prompt: "Do it",
+    writeFileIds: [],
+    contextFileIds: [],
+    verify: [],
+    intents: [
+      {
+        id: "int_one",
+        kind: "addArrow",
+        fromId: "n_a",
+        toId: "sec_b",
+        sourceFileId: "n_a",
+        dependencyKind: "import",
+        purpose: "",
+      },
+    ],
+  };
+  const parse = (request: unknown) =>
+    PainterRunInput.safeParse({ projectId: "fixture-project", request });
+
+  it("validates batches strictly: no extra fields, no empty batch, no unknown kinds", () => {
+    expect(parse({ action: "draftSave", at, expectedRevision: 0, batch }).success).toBe(true);
+    expect(parse({ action: "draftSave", at, expectedRevision: 0, batch: null }).success).toBe(true);
+    expect(parse({ action: "draftPreview", at }).success).toBe(true);
+    for (const bad of [
+      { ...batch, extra: 1 },
+      { ...batch, intents: [], prompt: " " },
+      { ...batch, intents: [{ ...batch.intents[0], kind: "runShell" }] },
+      { ...batch, intents: [{ ...batch.intents[0], dependencyKind: "http" }] },
+      { ...batch, writeFileIds: ["../../etc/passwd"] },
+      {
+        ...batch,
+        intents: Array.from({ length: 101 }, (_, i) => ({ ...batch.intents[0], id: `int_${i}` })),
+      },
+    ])
+      expect(parse({ action: "draftSave", at, expectedRevision: 0, batch: bad }).success).toBe(
+        false,
+      );
+    expect(
+      parse({
+        action: "draftSubmit",
+        at,
+        batchId: "batch_00000001",
+        expectedRevision: 1,
+        reviewedScopeDigest: "abc",
+      }).success,
+    ).toBe(false);
+  });
+
+  const allowed = (scopes: Scope[], trust: Principal["trust"] = "trusted") => {
+    const settings = { ...defaultSettings(), painter: { enabled: true } };
+    const project = { updated: new Date().toISOString(), workingDirectory: undefined };
+    const services = {
+      loadSettings: vi.fn(async () => settings),
+      getProject: vi.fn(async () => project),
+    };
+    return {
+      root: `/tmp/painter-draft-op-${process.pid}`,
+      principal: principal(scopes, trust),
+      services,
+      authStore: {} as OpContext["authStore"],
+    } as unknown as OpContext;
+  };
+  const submit = {
+    action: "draftSubmit",
+    at,
+    batchId: "batch_00000001",
+    expectedRevision: 0,
+    reviewedScopeDigest: "0".repeat(64),
+  } as const;
+
+  it("needs tasks:write to submit, trusted painter:edit to persist, and reads need neither", async () => {
+    await expect(
+      painterRun.execute(allowed(["projects:read", "painter:read", "painter:edit"]), {
+        projectId: "fixture-project",
+        request: submit,
+      }),
+    ).rejects.toMatchObject({ code: "forbidden_scope", status: 403 });
+    await expect(
+      painterRun.execute(
+        allowed(["projects:read", "painter:read", "painter:edit", "tasks:write"], "review"),
+        {
+          projectId: "fixture-project",
+          request: submit,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden_trust" });
+    await expect(
+      painterRun.execute(allowed(["projects:read", "painter:read", "tasks:write"]), {
+        projectId: "fixture-project",
+        request: { action: "draftSave", at, expectedRevision: 0, batch: null },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden_scope" });
+    // A read-only client passes access and reaches the (missing) publication, not a 403.
+    await expect(
+      painterRun.execute(allowed(["projects:read", "painter:read"]), {
+        projectId: "fixture-project",
+        request: { action: "draftGet", at },
+      }),
+    ).rejects.toMatchObject({ code: "painter_publication_missing" });
   });
 });

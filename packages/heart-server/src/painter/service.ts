@@ -1,3 +1,22 @@
+import { readModuleDeclaration } from "./module-declaration.js";
+import { resolveSections } from "./sections.js";
+import {
+  decorateProjection,
+  loadTaskScopes,
+  recordPromptLink,
+  runDraftAction,
+  type DraftRequest,
+  type PainterTaskPort,
+} from "./draft-actions.js";
+import {
+  buildModuleProjection,
+  moduleFiles,
+  moduleFilePath,
+  moduleAncestors,
+  moduleTargetNodes,
+  queryModulePair,
+  queryModuleImpact,
+} from "@boof/painter";
 import { createHash } from "node:crypto";
 import { enableCompileCache } from "node:module";
 import { performance } from "node:perf_hooks";
@@ -76,7 +95,29 @@ const POLICY: ScanPolicy = {
   maxFileBytes: 2 * 1024 * 1024,
   maxDepth: 64,
   maxTimeMs: 60_000,
-  includeExtensions: [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"],
+  includeExtensions: [
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".cts",
+    ".json",
+    ".md",
+    ".yaml",
+    ".yml",
+    ".py",
+    ".c",
+    ".h",
+    ".rs",
+    ".go",
+    ".vue",
+    ".svelte",
+    ".css",
+    ".html",
+  ],
   excludedPrefixes: [],
 };
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -178,8 +219,21 @@ export type PainterRunRequest =
       action: "view";
       at: string;
       inside?: string;
+      scope?: string;
+      density?: "all" | "strongest" | "selected";
+      selectedIds?: string[];
       mode?: "systems" | "packages" | "files";
       servicesOnly?: boolean;
+      cursor?: string;
+    }
+  | { action: "section"; at: string; sectionId: string }
+  | {
+      action: "files";
+      at: string;
+      scope?: string;
+      category?: "all" | "application" | "project";
+      term?: string;
+      pageSize?: number;
       cursor?: string;
     }
   | {
@@ -194,6 +248,7 @@ export type PainterRunRequest =
       at: string;
       fromId: string;
       toId: string;
+      scope?: string;
       relationId?: string;
       cursor?: string;
     }
@@ -202,10 +257,11 @@ export type PainterRunRequest =
       action: "impact";
       at: string;
       nodeId?: string;
+      sectionId?: string;
       relationId?: string;
       depth?: number;
     }
-  | { action: "search"; at: string; term: string; cursor?: string }
+  | { action: "search"; at: string; term: string; scope?: string; cursor?: string }
   | { action: "coverage"; at: string }
   | { action: "evidence"; at: string; evidenceId: string; excerpt?: boolean }
   | {
@@ -213,6 +269,13 @@ export type PainterRunRequest =
       at: string;
       expectedRevision: number;
       patch:
+        | {
+            kind: "section";
+            op: "upsert";
+            section: import("./owner-store.js").PainterSection;
+          }
+        | { kind: "section"; op: "delete"; id: string }
+        | { kind: "sections"; sections: import("./owner-store.js").PainterSection[] }
         | {
             scope: string;
             target: `n_${string}`;
@@ -223,6 +286,8 @@ export type PainterRunRequest =
           }
         | { scope: string; target: `n_${string}`; reset: true };
     }
+  | { action: "prompt"; at: string; targets: string[]; text: string }
+  | DraftRequest
   | {
       action: "reattach";
       at: string;
@@ -238,6 +303,23 @@ type Pointer = { id: string; generation: number; digest: string };
 function safeRelative(root: string, target: string): boolean {
   const rel = relative(root, target);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function descendants(
+  nodes: readonly { id: string; parent?: string }[],
+  root: string,
+): `n_${string}`[] {
+  const found = new Set<string>([root]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of nodes)
+      if (node.parent && found.has(node.parent) && !found.has(node.id)) {
+        found.add(node.id);
+        changed = true;
+      }
+  }
+  return [...found].filter((id) => id.startsWith("n_")) as `n_${string}`[];
 }
 
 function safeExcerpt(bytes: Uint8Array, startLine: number, endLine: number): string | undefined {
@@ -339,6 +421,64 @@ function pairDetail(graph: EvidenceGraphV2, fromId: `n_${string}`, toId: `n_${st
   });
   const bundle = projection.bundles.find((item) => item.fromId === fromId && item.toId === toId);
   return bundle ? resolveConnectionDetail(sub, projection, bundle.id) : undefined;
+}
+
+function modulePage<T>(items: T[], identity: unknown, cursor?: string, pageSize = 100) {
+  const fingerprint = digest(Buffer.from(JSON.stringify(identity)));
+  let offset = 0;
+  if (cursor) {
+    let decoded: { fingerprint?: string; offset?: number };
+    try {
+      decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    } catch {
+      throw new Error("invalid module cursor");
+    }
+    if (
+      decoded.fingerprint !== fingerprint ||
+      !Number.isSafeInteger(decoded.offset) ||
+      decoded.offset! < 0 ||
+      decoded.offset! > items.length
+    )
+      throw new Error("module cursor does not match publication, owner revision or filters");
+    offset = decoded.offset!;
+  }
+  const limit = Math.max(1, Math.min(200, pageSize)),
+    page = items.slice(offset, offset + limit),
+    next = offset + page.length;
+  return {
+    items: page,
+    total: items.length,
+    ...(next < items.length
+      ? {
+          nextCursor: Buffer.from(JSON.stringify({ fingerprint, offset: next })).toString(
+            "base64url",
+          ),
+        }
+      : {}),
+  };
+}
+
+/** Labels, kinds and owning files for relation endpoints, so a client never shows a raw node ID. */
+function endpointInfo(graph: EvidenceGraphV2, ids: Iterable<string>) {
+  const byId = new Map(graph.nodes.map((node) => [node.id as string, node]));
+  const out: Record<string, { label: string; kind: string; fileId?: string; path?: string }> = {};
+  for (const id of new Set(ids)) {
+    const node = byId.get(id);
+    if (!node) continue;
+    let owner: typeof node | undefined = node;
+    const seen = new Set<string>();
+    while (owner && owner.kind !== "file" && owner.parent && !seen.has(owner.id as string)) {
+      seen.add(owner.id as string);
+      owner = byId.get(owner.parent as string);
+    }
+    const file = owner?.kind === "file" ? owner : undefined;
+    out[id] = {
+      label: node.label,
+      kind: node.kind,
+      ...(file ? { fileId: file.id as string, path: moduleFilePath(graph, file.id) } : {}),
+    };
+  }
+  return out;
 }
 
 export class PainterService {
@@ -506,6 +646,12 @@ export class PainterService {
       files: Array<{ path: string; oldPath?: string; status: string }>;
     } | null>,
     internalFollowPass = false,
+    createPromptTask?: (input: {
+      title: string;
+      prompt: string;
+      labels: string[];
+    }) => Promise<{ id: string }>,
+    taskPort?: PainterTaskPort,
   ): Promise<unknown> {
     // Published-map reads, status and other local queries do not use the paint
     // worker. Let them open the last snapshot while the worker warms in parallel.
@@ -659,16 +805,22 @@ export class PainterService {
     }
     if (request.action === "status") {
       try {
-        const { stamp, graph } = await this.publication(projectId, generation);
-        const ownerState = await new PainterOwnerStore(this.root, projectId, ownerKey, {
+        const { stamp, graph: canonicalGraph } = await this.publication(projectId, generation);
+        const graph = await this.inventoryGraph(projectId, projectRoot, stamp, canonicalGraph);
+        const { state: ownerState, declaration: moduleDeclaration } = await this.modules(
+          projectId,
+          projectRoot,
+          ownerKey,
+          graph,
           stillAuthorized,
-        }).read();
+        );
         const nodeIds = new Set(graph.nodes.map((node) => node.id));
         return {
           action: "status",
           publication: stamp,
           coverage: graph.coverage,
           ownerState,
+          moduleDeclaration,
           removedTargets: ownerState.edits
             .filter((edit) => !nodeIds.has(edit.target))
             .map((edit) => edit.target),
@@ -954,9 +1106,288 @@ export class PainterService {
       stages.coordinatorWait = Math.max(0, stages.serviceWall - (stages.coordinatorTask ?? 0));
       return result;
     }
-    const { stamp, graph } = await this.publication(projectId, generation);
+    const { stamp, graph: canonicalGraph } = await this.publication(projectId, generation);
+    const graph = await this.inventoryGraph(projectId, projectRoot, stamp, canonicalGraph);
     if (request.at !== stamp.id)
       throw fail(409, "Selected Painter publication has expired", "painter_publication_stale");
+    if (
+      request.action === "draftGet" ||
+      request.action === "draftPreview" ||
+      request.action === "draftSave" ||
+      request.action === "draftSubmit"
+    ) {
+      if (
+        (request.action === "draftSave" || request.action === "draftSubmit") &&
+        !(await stillAuthorized())
+      )
+        throw fail(403, "Painter access was withdrawn", "forbidden_scope");
+      const { state, ownership } = await this.modules(
+        projectId,
+        projectRoot,
+        ownerKey,
+        graph,
+        stillAuthorized,
+      );
+      return runDraftAction(
+        {
+          projectId,
+          dataRoot: this.root,
+          ownerKey,
+          stamp: stamp,
+          graph,
+          ownership,
+          state,
+          stillAuthorized,
+          taskPort,
+        },
+        request,
+      );
+    }
+    const moduleRequest =
+      request.action === "section" ||
+      request.action === "files" ||
+      request.action === "coverage" ||
+      (request.action === "view" &&
+        (request.scope !== undefined || (!request.mode && !request.inside))) ||
+      (request.action === "search" && request.scope !== undefined) ||
+      (request.action === "connection" &&
+        (request.scope !== undefined ||
+          request.fromId.startsWith("sec_") ||
+          request.toId.startsWith("sec_") ||
+          request.fromId.startsWith("boundary_") ||
+          request.toId.startsWith("boundary_"))) ||
+      (request.action === "pair" &&
+        (request.a.startsWith("sec_") || request.b.startsWith("sec_"))) ||
+      (request.action === "impact" && request.sectionId !== undefined);
+    if (moduleRequest) {
+      const {
+        state,
+        ownership,
+        declaration: moduleDeclaration,
+      } = await this.modules(projectId, projectRoot, ownerKey, graph, stillAuthorized);
+      const common = { publication: stamp, ownerRevision: state.revision, moduleDeclaration };
+      try {
+        if (request.action === "coverage")
+          return {
+            action: "coverage",
+            ...common,
+            coverage: graph.coverage,
+            inventoryOnlyFileIds: graph.nodes
+              .filter((n) => n.id.startsWith("n_inventory_"))
+              .map((n) => n.id),
+            projectFileIds: graph.nodes
+              .filter((n) => n.kind === "file" && !ownership.fileOwners[n.id])
+              .map((n) => n.id),
+            assignmentConflicts: state.assignmentConflicts ?? [],
+          };
+        if (request.action === "view") {
+          if (request.cursor || request.inside || request.mode || request.servicesOnly)
+            throw new Error("module view cannot mix technical view options");
+          return {
+            action: "view",
+            ...common,
+            projection: decorateProjection(
+              buildModuleProjection(graph, ownership, {
+                scope: request.scope ?? "overview",
+                density: request.density,
+                selectedIds: request.selectedIds,
+              }),
+              graph,
+              ownership,
+              await loadTaskScopes({
+                projectId,
+                dataRoot: this.root,
+                ownerKey,
+                stillAuthorized,
+                taskPort,
+                graph,
+                ownership,
+              }).catch(() => null),
+            ),
+          };
+        }
+        if (request.action === "section") {
+          const projection = buildModuleProjection(graph, ownership, { scope: request.sectionId });
+          const scopes = await loadTaskScopes({
+            projectId,
+            dataRoot: this.root,
+            ownerKey,
+            stillAuthorized,
+            taskPort,
+            graph,
+            ownership,
+          }).catch(() => null);
+          const sectionSummary = decorateProjection(
+            {
+              ...projection,
+              cards: [
+                {
+                  id: request.sectionId,
+                  kind: "module",
+                  label: "",
+                  purpose: "",
+                  fileCount: 0,
+                  incoming: 0,
+                  outgoing: 0,
+                  taskSummary: { state: "unavailable" },
+                },
+              ],
+              bundles: [],
+            },
+            graph,
+            ownership,
+            scopes,
+          ).cards[0]!.taskSummary;
+          const section =
+            state.sections.find((s) => s.id === request.sectionId) ??
+            state.groups?.find((s) => s.id === request.sectionId);
+          if (!section) throw new Error("unknown module scope");
+          return {
+            action: "section",
+            ...common,
+            section: {
+              ...section,
+              fileCount: moduleFiles(graph, ownership, request.sectionId).length,
+              taskSummary: sectionSummary,
+            },
+            ancestors: projection.ancestors,
+          };
+        }
+        if (request.action === "files" || request.action === "search") {
+          const scope = request.scope ?? "overview",
+            term = request.term?.toLowerCase() ?? "";
+          const ids = new Set(moduleFiles(graph, ownership, scope));
+          const fileItems = graph.nodes
+            .filter((n) => n.kind === "file" && ids.has(n.id))
+            .map((n) => ({
+              id: n.id,
+              kind: "file",
+              label: moduleFilePath(graph, n.id).split("/").at(-1)!,
+              path: moduleFilePath(graph, n.id),
+              role: n.role === "test" ? "Test" : "Source",
+              sectionId: ownership.fileOwners[n.id] ?? null,
+              analysis: n.id.startsWith("n_inventory_") ? "unavailable" : "available",
+              ancestors: moduleAncestors(ownership, ownership.fileOwners[n.id]).map((s) => ({
+                id: s.id,
+                label: s.label,
+              })),
+            }));
+          const moduleItems =
+            request.action === "search"
+              ? ownership.sections
+                  .filter(
+                    (s) =>
+                      scope === "overview" ||
+                      moduleAncestors(ownership, s.id).some((a) => a.id === scope),
+                  )
+                  .map((s) => ({
+                    id: s.id,
+                    kind: "module",
+                    label: s.label,
+                    path: "",
+                    purpose: s.purpose,
+                    sectionId: s.id,
+                    ancestors: moduleAncestors(ownership, s.id).map((a) => ({
+                      id: a.id,
+                      label: a.label,
+                    })),
+                  }))
+              : [];
+          const category = request.action === "files" ? (request.category ?? "all") : "all";
+          const items = [
+            ...fileItems.filter(
+              (f) =>
+                category === "all" || (category === "application" ? !!f.sectionId : !f.sectionId),
+            ),
+            ...moduleItems,
+          ]
+            .filter((i) => `${i.label} ${i.path}`.toLowerCase().includes(term))
+            .sort(
+              (a, b) =>
+                (a.path || a.label).localeCompare(b.path || b.label) || a.id.localeCompare(b.id),
+            );
+          return {
+            action: request.action,
+            ...common,
+            ...modulePage(
+              items,
+              {
+                at: stamp.id,
+                revision: state.revision,
+                action: request.action,
+                scope,
+                term,
+                category,
+              },
+              request.cursor,
+              request.action === "files" ? request.pageSize : 50,
+            ),
+          };
+        }
+        if (request.action === "pair")
+          return {
+            action: "pair",
+            ...common,
+            answer: queryModulePair(graph, ownership, request.a, request.b, request.depth),
+          };
+        if (request.action === "impact" && request.sectionId)
+          return {
+            action: "impact",
+            ...common,
+            target: request.sectionId,
+            answer: queryModuleImpact(graph, ownership, request.sectionId, request.depth),
+          };
+        if (request.action === "connection") {
+          const endpoints = (id: string): Set<`n_${string}`> => {
+            if (!id.startsWith("boundary_")) return moduleTargetNodes(graph, ownership, id);
+            if (!request.scope) throw new Error("boundary connection requires scope");
+            const boundary = buildModuleProjection(graph, ownership, {
+              scope: request.scope,
+              density: "all",
+            }).boundaries.find((b) => b.id === id);
+            if (!boundary) throw new Error("unknown boundary endpoint");
+            return new Set(
+              boundary.sectionIds.flatMap((s) => [...moduleTargetNodes(graph, ownership, s)]),
+            );
+          };
+          const from = endpoints(request.fromId),
+            to = endpoints(request.toId);
+          const items = [...new Map(graph.relations.map((r) => [r.id, r])).values()]
+            .filter(
+              (r) =>
+                from.has(r.from) &&
+                to.has(r.to) &&
+                (!request.relationId || r.id === request.relationId),
+            )
+            .sort((a, b) => a.id.localeCompare(b.id));
+          return {
+            action: "connection",
+            ...common,
+            endpoints: endpointInfo(
+              graph,
+              items.slice(0, 100).flatMap((relation) => [relation.from, relation.to]),
+            ),
+            ...modulePage(
+              items,
+              {
+                at: stamp.id,
+                revision: state.revision,
+                from: request.fromId,
+                to: request.toId,
+                scope: request.scope,
+                relationId: request.relationId,
+              },
+              request.cursor,
+              100,
+            ),
+          };
+        }
+      } catch (error) {
+        if (error instanceof OpError) throw error;
+        const message = error instanceof Error ? error.message : "Invalid module query";
+        throw fail(message.startsWith("unknown") ? 404 : 400, message, "invalid_input");
+      }
+    }
     if (request.action === "view" && request.cursor)
       throw fail(400, "View continuation is not available for this query", "invalid_input");
     if (request.action === "connection" && request.cursor)
@@ -1059,7 +1490,14 @@ export class PainterService {
         action: "node",
         publication: stamp,
         node,
+        ...(node.id.startsWith("n_inventory_")
+          ? { gaps: ["Inventory only: this file has no analyzed definitions or relations."] }
+          : {}),
         relations: page,
+        endpoints: endpointInfo(
+          graph,
+          page.flatMap((relation) => [relation.from, relation.to]),
+        ),
         total: facts.length,
         ...(offset + page.length < facts.length
           ? { nextCursor: String(offset + page.length) }
@@ -1164,8 +1602,6 @@ export class PainterService {
         );
       }
     }
-    if (request.action === "coverage")
-      return { action: "coverage", publication: stamp, coverage: graph.coverage };
     if (request.action === "evidence") {
       const item = graph.evidence.find((e) => e.id === request.evidenceId);
       if (!item) throw fail(404, "Painter evidence is unavailable", "not_found");
@@ -1201,6 +1637,111 @@ export class PainterService {
       return result;
     }
     const owner = new PainterOwnerStore(this.root, projectId, ownerKey, { stillAuthorized });
+    if (request.action === "prompt") {
+      if (!createPromptTask) throw fail(403, "Task creation is unavailable", "forbidden_scope");
+      const { state, ownership } = await this.modules(
+        projectId,
+        projectRoot,
+        ownerKey,
+        graph,
+        stillAuthorized,
+      );
+      const targetIds = new Set(request.targets);
+      const sectionIds = new Set(
+        state.sections
+          .filter((section) => targetIds.has(section.id))
+          .flatMap((section) => moduleFiles(graph, ownership, section.id)),
+      );
+      const selectedNodes = request.targets.filter((id) => byId.has(id as `n_${string}`));
+      const selectedRelations = graph.relations.filter((relation) => targetIds.has(relation.id));
+      const nodeIds = new Set<string>([
+        ...selectedNodes,
+        ...sectionIds,
+        ...selectedRelations.flatMap((relation) => [relation.from, relation.to]),
+      ]);
+      for (const id of [...nodeIds])
+        if (id.startsWith("n_"))
+          for (const child of descendants(graph.nodes, id as `n_${string}`)) nodeIds.add(child);
+      const relationIds = new Set(
+        graph.relations
+          .filter(
+            (relation) =>
+              targetIds.has(relation.id) || nodeIds.has(relation.from) || nodeIds.has(relation.to),
+          )
+          .map((relation) => relation.id),
+      );
+      if (!nodeIds.size && !relationIds.size)
+        throw fail(400, "Prompt target is not in this map", "invalid_input");
+      const files = graph.nodes
+        .filter((node) => nodeIds.has(node.id as string) && node.kind === "file")
+        .map((node) => node.label)
+        .sort();
+      const evidence = graph.evidence
+        .filter(
+          (item) =>
+            [...nodeIds].some(
+              (id) =>
+                id.startsWith("n_") && byId.get(id as `n_${string}`)?.evidence.includes(item.id),
+            ) ||
+            graph.relations.some(
+              (relation) => relationIds.has(relation.id) && relation.evidence.includes(item.id),
+            ),
+        )
+        .map((item) => item.path);
+      const relations = graph.relations
+        .filter((relation) => relationIds.has(relation.id))
+        .map(
+          (relation) =>
+            `${byId.get(relation.from)?.label ?? relation.from} --${relation.kind}--> ${byId.get(relation.to)?.label ?? relation.to} [${relation.evidence
+              .map((id) => graph.evidence.find((item) => item.id === id)?.path)
+              .filter(Boolean)
+              .join(", ")}]`,
+        );
+      const names = state.sections
+        .filter((section) => targetIds.has(section.id))
+        .map((section) => section.label);
+      const prompt = `${request.text.trim()}\n\nPainter scope${names.length ? ` (${names.join(", ")})` : ""}:\nFiles:\n${files.map((file) => `- ${file}`).join("\n") || "- none"}\nRelations:\n${relations.map((line) => `- ${line}`).join("\n") || "- none"}\nEvidence paths:\n${
+        [...new Set(evidence)]
+          .sort()
+          .map((path) => `- ${path}`)
+          .join("\n") || "- none"
+      }`;
+      const task = await createPromptTask({
+        title: request.text.trim().split(/\s+/).slice(0, 8).join(" ").slice(0, 100),
+        prompt,
+        // A task allows 50 labels of 100 characters: the first targets are labelled so the map can badge them.
+        labels: [
+          "painter",
+          ...request.targets
+            .map((id) => `painter-${id}`)
+            .filter((label) => label.length <= 100)
+            .slice(0, 49),
+        ],
+      });
+      const association = taskPort?.recordLinks
+        ? await recordPromptLink(
+            {
+              projectId,
+              dataRoot: this.root,
+              ownerKey,
+              stamp,
+              graph,
+              ownership,
+              state,
+              stillAuthorized,
+            },
+            task.id,
+            request.targets,
+            request.text.trim(),
+          )
+        : null;
+      return {
+        action: "prompt",
+        taskId: task.id,
+        targets: request.targets,
+        associated: association !== null,
+      };
+    }
     if (
       (request.action === "save" ||
         request.action === "reattach" ||
@@ -1209,8 +1750,31 @@ export class PainterService {
     )
       throw fail(403, "Painter access was withdrawn", "forbidden_scope");
     if (request.action === "save") {
-      if (!byId.has(request.patch.target))
+      if (!("kind" in request.patch) && !byId.has(request.patch.target))
         throw fail(409, "Cannot save an edit for a missing node", "painter_edit_target_stale");
+      if (
+        "kind" in request.patch &&
+        request.patch.kind === "section" &&
+        request.patch.op === "upsert" &&
+        request.patch.section.members.some((id) => !byId.has(id))
+      )
+        throw fail(409, "Cannot add missing nodes to a section", "painter_edit_target_stale");
+      if ("kind" in request.patch) {
+        const sections =
+          request.patch.kind === "sections"
+            ? request.patch.sections
+            : request.patch.op === "upsert"
+              ? [request.patch.section]
+              : [];
+        if (
+          sections.some((s) =>
+            [...(s.assignments ?? []), ...(s.exclusions ?? [])].some(
+              (id) => byId.get(id)?.kind !== "file",
+            ),
+          )
+        )
+          throw fail(409, "Cannot assign a missing or non-file node", "painter_edit_target_stale");
+      }
       try {
         return {
           action: "save",
@@ -1222,7 +1786,11 @@ export class PainterService {
           throw fail(403, "Painter access was withdrawn", "forbidden_scope");
         if (error instanceof Error && error.name === "PainterEditConflict")
           throw fail(409, error.message, "painter_edit_conflict");
-        throw error;
+        throw fail(
+          400,
+          error instanceof Error ? error.message : "Invalid module metadata",
+          "invalid_input",
+        );
       }
     }
     if (request.action === "reattach") {
@@ -1258,6 +1826,69 @@ export class PainterService {
       }
     }
     throw fail(400, "Unsupported Painter action", "invalid_input");
+  }
+
+  /** Query-only inventory rows from the authenticated capture. Never writes owner data or
+   * fabricated relationships/evidence into an immutable analyzer publication. */
+  private async inventoryGraph(
+    projectId: string,
+    projectRoot: string | undefined,
+    stamp: Stamp,
+    graph: EvidenceGraphV2,
+  ): Promise<EvidenceGraphV2> {
+    if (!projectRoot) return graph;
+    const snapshot = await readPainterCaptureSnapshot(this.root, projectId);
+    if (
+      !snapshot ||
+      snapshot.graphDigest !== stamp.digest ||
+      snapshot.rootRealpath !== (await realpath(projectRoot).catch(() => ""))
+    )
+      return graph;
+    const paths = new Set(
+      graph.nodes.filter((n) => n.kind === "file").map((n) => moduleFilePath(graph, n.id)),
+    );
+    const parent = graph.nodes.find((n) => n.kind === "project")?.id;
+    const extra = Object.keys(snapshot.files)
+      .filter((path) => !paths.has(path))
+      .sort()
+      .map((path) => ({
+        id: `n_inventory_${digest(Buffer.from(path)).slice(0, 32)}` as const,
+        kind: "file" as const,
+        label: path,
+        parent,
+        evidence: [],
+        role: /\.(test|spec)\.[^/]+$|(?:^|\/)tests?\//.test(path)
+          ? ("test" as const)
+          : ("unknown" as const),
+      }));
+    return extra.length ? { ...graph, nodes: [...graph.nodes, ...extra] } : graph;
+  }
+
+  private async modules(
+    projectId: string,
+    projectRoot: string | undefined,
+    ownerKey: string,
+    graph: EvidenceGraphV2,
+    stillAuthorized: () => Promise<boolean>,
+  ) {
+    const declared = projectRoot
+      ? await readModuleDeclaration(projectRoot)
+      : { status: "absent" as const };
+    const store = new PainterOwnerStore(this.root, projectId, ownerKey, { stillAuthorized });
+    const state = await store.synchronize(
+      graph,
+      declared.status === "valid" ? declared : undefined,
+    );
+    const resolved = resolveSections(graph, state.sections, state.groups);
+    const declaration =
+      declared.status === "valid"
+        ? {
+            status: state.declarationRevision === declared.revision ? "current" : "changed",
+            revision: declared.revision,
+            appliedRevision: state.declarationRevision ?? null,
+          }
+        : declared;
+    return { state, ownership: resolved.ownership, declaration };
   }
 
   private schedulePrime(

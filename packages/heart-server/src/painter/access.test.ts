@@ -251,3 +251,19 @@ describe("requirePainterAccess", () => {
     ).resolves.toBeUndefined();
   });
 });
+
+it("module navigation needs no task or edit grant, but atomic hierarchy changes do", async () => {
+  const actor = principal(["projects:read", "painter:read"]);
+  const context = { projectId: "shop", projectRoot: "", settings: settings(), principal: actor };
+  await expect(requirePainterAccess({ ...context, action: "read" })).resolves.toBeUndefined();
+  await expect(requirePainterAccess({ ...context, action: "edit" })).rejects.toMatchObject({
+    code: "forbidden_scope",
+  });
+  await expect(
+    requirePainterAccess({
+      ...context,
+      principal: principal(["projects:read", "painter:read", "painter:edit"], { trust: "review" }),
+      action: "edit",
+    }),
+  ).rejects.toMatchObject({ status: 403 });
+});

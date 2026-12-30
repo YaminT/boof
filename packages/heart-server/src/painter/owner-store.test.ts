@@ -30,7 +30,22 @@ describe("Painter owner edit store", () => {
     const other = await new PainterOwnerStore(root, "shop", "owner_b2", {
       stillAuthorized: async () => true,
     }).read();
-    expect(other).toEqual({ schema: 1, revision: 0, edits: [] });
+    expect(other).toEqual({ schema: 1, revision: 0, edits: [], sections: [] });
+  });
+  it("persists editable sections in the owner state", async () => {
+    root = await mkdtemp(join(tmpdir(), "painter-owner-sections-"));
+    const store = new PainterOwnerStore(root, "shop", "owner_a1", {
+      stillAuthorized: async () => true,
+    });
+    const first = await store.save(0, {
+      kind: "section",
+      op: "upsert",
+      section: { id: "sec_app", label: "Application", members: ["n_app", "n_lib"] },
+    });
+    expect(first.sections).toEqual([
+      { id: "sec_app", label: "Application", members: ["n_app", "n_lib"] },
+    ]);
+    expect((await store.read()).sections).toEqual(first.sections);
   });
   it("keeps old state intact when a write exceeds the owner quota", async () => {
     root = await mkdtemp(join(tmpdir(), "painter-owner-"));
@@ -41,7 +56,7 @@ describe("Painter owner edit store", () => {
     await expect(
       store.save(0, { scope: "project", target: "n_1", note: "x".repeat(500) }),
     ).rejects.toThrow(/quota/i);
-    expect(await store.read()).toEqual({ schema: 1, revision: 0, edits: [] });
+    expect(await store.read()).toEqual({ schema: 1, revision: 0, edits: [], sections: [] });
     const state = await readFile(
       join(root, "painter-edits", "shop", "owners", "owner_a1", "state.json"),
       "utf8",
@@ -158,4 +173,36 @@ describe("Painter owner store write-time authorization", () => {
       /stillAuthorized/,
     );
   });
+});
+
+it("does not reseed after deletion and saves a hierarchy atomically", async () => {
+  const root = await mkdtemp(join(tmpdir(), "painter-seed-"));
+  try {
+    const store = new PainterOwnerStore(root, "shop", "owner_a1", {
+      stillAuthorized: async () => true,
+    });
+    await store.seedSections([{ id: "sec_a", label: "A", members: [] }]);
+    const deleted = await store.save(0, { kind: "section", op: "delete", id: "sec_a" });
+    expect((await store.seedSections([{ id: "sec_a", label: "A", members: [] }])).sections).toEqual(
+      [],
+    );
+    expect(deleted.seedVersion).toBe(1);
+    const saved = await store.save(deleted.revision, {
+      kind: "sections",
+      sections: [
+        { id: "sec_a", label: "A", members: [] },
+        { id: "sec_b", label: "B", parentId: "sec_a", members: [] },
+      ],
+    });
+    expect(saved.sections).toHaveLength(2);
+    await expect(
+      store.save(saved.revision, {
+        kind: "sections",
+        sections: [{ id: "sec_a", label: "A", parentId: "sec_a", members: [] }],
+      }),
+    ).rejects.toThrow(/cycle/);
+    expect((await store.read()).revision).toBe(saved.revision);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

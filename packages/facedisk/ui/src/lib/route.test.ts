@@ -131,6 +131,23 @@ describe("parseRoute", () => {
     });
   });
 
+  it("round trips workspace scope, panel, browse view and search in the URL", () => {
+    const parsed = parseRoute("p/shop/painter?sec=sec_checkout&panel=browse&browse=files&q=order");
+    expect(parsed).toMatchObject({
+      name: "painter",
+      context: { sec: "sec_checkout", panel: "browse", browse: "files", q: "order" },
+    });
+    expect(parseRoute(formatRoute(parsed!))).toEqual(parsed);
+    const section = parseRoute("p/shop/painter/s/sec_order?panel=details");
+    expect(section).toMatchObject({
+      selection: { kind: "section", id: "sec_order" },
+      context: { panel: "details" },
+    });
+    expect(parseRoute(formatRoute(section!))).toEqual(section);
+    const bad = parseRoute("p/shop/painter?panel=nope&browse=nope");
+    expect(bad?.name === "painter" && bad.context?.panel).toBeFalsy();
+  });
+
   it("keeps selected task files in matching local history state, outside the URL", () => {
     const taskRoute: Route = {
       name: "task",

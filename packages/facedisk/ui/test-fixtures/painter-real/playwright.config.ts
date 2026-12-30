@@ -7,7 +7,7 @@ const configDir = dirname(fileURLToPath(import.meta.url));
 // roots, ports >= 4800). No Vite dev server and no window test seam.
 export default defineConfig({
   testDir: configDir,
-  testMatch: "real-app.spec.ts",
+  testMatch: ["real-app.spec.ts", "shop-overview.spec.ts", "draft-authoring.spec.ts"],
   workers: 1,
   timeout: 120_000,
   reporter: "list",

@@ -6,7 +6,7 @@ import { BottomBar } from "../../src/shell/BottomBar.js";
 import { useRoute } from "../../src/lib/useRoute.js";
 import type { Route } from "../../src/lib/route.js";
 import { conciergeContextOf } from "../../src/shell/AppShell.js";
-import "../../src/index.css";
+import "./fixture.css";
 import { storiesHref } from "../../src/lib/painter-capability.js";
 import { ProjectPageSwitcher } from "../../src/shell/ProjectPageSwitcher.js";
 
@@ -23,7 +23,9 @@ function Fixture() {
   const routeIsPainter = route?.name === "painter";
   return h(
     "div",
-    { className: "flex min-h-screen bg-page text-ink" },
+    {
+      className: `flex bg-page text-ink ${routeIsPainter ? "h-dvh overflow-hidden" : "min-h-screen"}`,
+    },
     h("div", { className: "h-11 min-[720px]:hidden" }, h(HomeLink)),
     h(
       "aside",
@@ -40,7 +42,11 @@ function Fixture() {
     ),
     h(
       "main",
-      { className: "min-w-0 flex-1 p-4 pb-20" },
+      {
+        className: routeIsPainter
+          ? "flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-2 pb-14 min-[720px]:px-8 min-[720px]:pb-2"
+          : "min-w-0 flex-1 p-4 pb-20",
+      },
       routeIsPainter && route.name === "painter"
         ? h(PainterPage, { pid, route, navigate: navigate as (to: Route) => void })
         : h(

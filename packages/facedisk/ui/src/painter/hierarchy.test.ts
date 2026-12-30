@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { visibleHierarchy } from "./PainterPage.js";
+import { visibleHierarchy } from "./hierarchy.js";
 
 const projection = {
   nodes: [

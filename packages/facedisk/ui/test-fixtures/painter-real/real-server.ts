@@ -1,9 +1,10 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyPainterShop } from "../../../../../scripts/painter-shop-demo.ts";
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const tsx = join(repoRoot, "node_modules/.bin/tsx");
@@ -31,6 +32,8 @@ export interface RealBoof {
   signinLink(): string;
   /** Create an API client; returns its key. */
   addClient(name: string, scopes: string[]): string;
+  /** The server's stdout and stderr so far, for failure messages. */
+  log(): string;
   stop(): Promise<void>;
 }
 
@@ -107,6 +110,13 @@ export async function makeBoofCopyProject(dir: string): Promise<void> {
   git(dir, "commit", "-qm", "boof copy");
 }
 
+/** The Painter Shop sample (examples/painter-shop) as a fresh git project; `dir` must not exist or be empty. */
+export async function makePainterShopProject(dir: string): Promise<void> {
+  // startRealBoof pre-creates an empty directory; the copier refuses existing paths, so copy beside and move.
+  await rm(dir, { recursive: true, force: true });
+  await copyPainterShop(dir);
+}
+
 export async function startRealBoof(opts: {
   port: number;
   painter: boolean | "absent";
@@ -137,7 +147,16 @@ export async function startRealBoof(opts: {
     const current = existsSync(file) ? JSON.parse(await readFile(file, "utf8")) : {};
     await writeFile(
       file,
-      JSON.stringify({ ...current, painter: { enabled: opts.painter } }, null, 2),
+      JSON.stringify(
+        {
+          ...current,
+          painter: { enabled: opts.painter },
+          // API clients (not the signed-in browser) may only reach projects under this scratch root.
+          security: { allowedProjectRoots: [join(scratch, "projects")] },
+        },
+        null,
+        2,
+      ),
     );
   }
   const child: ChildProcess = spawn(
@@ -170,6 +189,7 @@ export async function startRealBoof(opts: {
     root,
     home,
     link,
+    log: () => out,
     signinLink: () => {
       const text = run("open", "-d", root, "--port", String(opts.port));
       const m = text.match(/http:\/\/[^\s]+\/auth\/browser\?code=[^\s]+/);
@@ -245,4 +265,56 @@ export async function makeOverflowProject(dir: string): Promise<void> {
   git(dir, "init", "-q");
   git(dir, "add", ".");
   git(dir, "commit", "-qm", "overflow fixture");
+}
+
+/** The scratch checkout of a registered project (startRealBoof registers each under `<scratch>/projects/<id>`). */
+export const projectDirOf = (boof: RealBoof, id: string) =>
+  join(dirname(boof.root), "projects", id);
+
+const gitOut = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+/**
+ * The fixed, simulated result of the stale-price task (design section 5): exactly two files change.
+ * It adds a literal value import of catalog/catalog.ts, so Checkout gains an eighth outgoing bundle.
+ */
+export async function stalePriceResult(dir: string): Promise<Record<string, string>> {
+  const order = join(dir, "src/checkout/order/place-order.ts");
+  const test = join(dir, "src/checkout/tests/place-order.test.ts");
+  const orderText = await readFile(order, "utf8");
+  const testText = await readFile(test, "utf8");
+  return {
+    "src/checkout/order/place-order.ts":
+      `import { quotePrice } from "../../catalog/catalog.js";\n` +
+      orderText.replace(
+        "    const errors = validateCheckout(",
+        "    // Simulated result: re-quote each line immediately before payment.\n    for (const item of items) quotePrice(item.productId, item.quantity);\n    const errors = validateCheckout(",
+      ),
+    "src/checkout/tests/place-order.test.ts": testText.replace(
+      /\}\);\s*$/,
+      `  it("quotes current prices before payment (simulated result)", () => {\n    const shop = createShop();\n    const { token } = shop.auth.login("customer@example.test");\n    expect(shop.placeOrder(token, [{ productId: "p-mug", quantity: 1 }], "4242").ok).toBe(true);\n  });\n});\n`,
+    ),
+  };
+}
+
+/** Commits `files` on the task's own branch (`boof-runner/<id>`) without touching the checkout; returns the base sha. */
+export function makeTaskBranch(dir: string, taskId: string, files: Record<string, string>): string {
+  const base = gitOut(dir, "rev-parse", "HEAD");
+  const worktree = join(dirname(dir), `wt-${taskId}`);
+  git(dir, "worktree", "add", "-q", "-b", `boof-runner/${taskId}`, worktree, base);
+  try {
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(worktree, path), text);
+    git(worktree, "add", "-A");
+    git(worktree, "commit", "-qm", `simulated result for ${taskId}`);
+  } finally {
+    git(dir, "worktree", "remove", "--force", worktree);
+  }
+  return base;
+}
+
+/** Applies a result to the checkout itself and commits it, as an independently verified checkout change. */
+export function applyToCheckout(dir: string, files: Record<string, string>): void {
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "apply the simulated result");
 }

@@ -9701,7 +9701,7 @@
     },
     "/projects/{projectId}/painter": {
       "post": {
-        "description": "Reads or refreshes a private, source-bound Painter snapshot, inspects connections and evidence, compares a task's verified committed base and head, or saves your layout and notes. Every request needs projects:read and painter:read plus project access; paint needs trusted painter:refresh, save needs trusted painter:edit, excerpts need trusted painter:source, and task comparisons need tasks:read. Task history is read from local Git objects without checkout or patch text. No model is called.",
+        "description": "Reads or refreshes a private, source-bound Painter snapshot, inspects connections and evidence, compares a task's verified committed base and head, or saves your layout and notes. Every request needs projects:read and painter:read plus project access; paint needs trusted painter:refresh, save needs trusted painter:edit, excerpts need trusted painter:source, and task comparisons need tasks:read. Task history is read from local Git objects without checkout or patch text. Module queries: view {at,scope:\"overview\"|sectionId,density?:all|strongest|selected,selectedIds?:string[]} returns projection {scope,ancestors,cards,boundaries,bundles,totalBundles,hiddenBundles,density,limits}. Cards have id,kind:module|group|file,label,purpose,fileCount,taskSummary,incoming,outgoing and optional path,role,automatic. Boundaries have id,kind:boundary|more,label,sectionIds,incoming,outgoing. Bundles have id,fromId,toId,relationIds,relationCount,operationCount,siteCount,channels. Caps: overview 12 cards/no boundaries; interiors 12+4; Strongest 12 bundles. Section detail uses {action:section,at,sectionId}. Files uses {action:files,at,scope?,category?:all|application|project,term?,pageSize?:1..200,cursor?}; returns items,total,nextCursor. Connection accepts section/file/proxy endpoints and scope for proxies; pair accepts section/node endpoints; impact accepts sectionId; search accepts scope. Pages bind publication, owner revision and filters. Declaration is version 1 {modules:[{id,name,purpose,parentId?,bindings:string[]}]}, 256 KiB maximum. The equivalent nested form is {version:1,sections:[{id,name,purpose,folders?:string[],children?:Section[]}]}. Invalid/changed metadata is reported as moduleDeclaration without replacing owner metadata. Draft changes (owner-private, no model, no source change): draftGet {at}; draftPreview {at,batch?}; draftSave {at,expectedRevision,batch|null}; draftSubmit {at,batchId,expectedRevision,reviewedScopeDigest,expectedOwnerRevision?,idempotencyKey?}. A batch is {batchId,title?,prompt,writeFileIds,contextFileIds,verify[],intents[]}; intents are addModule, renameCode, split, merge, moveFile, addArrow, deleteArrow, deleteCode and prompt. Save and preview return scope {willChange,contextOnly,verify:{commands,tests},targetSectionIds,relationIds,proposedEndpoints,summary,issues,digest}; save/get/preview also return stale {source,ownerRevision,declaration} and difference. draftSave needs trusted painter:edit and answers 409 painter_edit_conflict for a stale draft revision. draftSubmit needs painter:edit and tasks:write and creates exactly one draft task per batchId (never queued); a retry returns the same taskId with replayed:true. A rejected submit is HTTP 200 {submitted:false,reason:invalid|scope_changed|owner_stale|scope_too_large|prompt_too_large,scope,issues,difference}. The task association {batchId,taskId,targetSectionIds,files,relationIds,proposedEndpoints,reviewedScope} is stored durably and is not limited by task labels. Cards and bundles carry taskSummary {state:none|draft|queued|running|needs_input|failed|done,total,counts,taskIds,inherited?,legacy?} rolled up from descendants with ids de-duplicated (unavailable without tasks:read). No model is called.",
         "operationId": "painter.run",
         "parameters": [
           {
@@ -9790,6 +9790,14 @@
                             "maxLength": 4096,
                             "type": "string"
                           },
+                          "density": {
+                            "enum": [
+                              "all",
+                              "strongest",
+                              "selected"
+                            ],
+                            "type": "string"
+                          },
                           "inside": {
                             "pattern": "^n_[a-z0-9_-]{1,250}$",
                             "type": "string"
@@ -9802,8 +9810,102 @@
                             ],
                             "type": "string"
                           },
+                          "scope": {
+                            "anyOf": [
+                              {
+                                "const": "overview",
+                                "type": "string"
+                              },
+                              {
+                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "selectedIds": {
+                            "items": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "maxItems": 16,
+                            "type": "array"
+                          },
                           "servicesOnly": {
                             "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "section",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "sectionId": {
+                            "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "sectionId"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "files",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": [
+                              "all",
+                              "application",
+                              "project"
+                            ],
+                            "type": "string"
+                          },
+                          "cursor": {
+                            "maxLength": 4096,
+                            "type": "string"
+                          },
+                          "pageSize": {
+                            "maximum": 200,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "scope": {
+                            "anyOf": [
+                              {
+                                "const": "overview",
+                                "type": "string"
+                              },
+                              {
+                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "term": {
+                            "maxLength": 256,
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -9867,16 +9969,60 @@
                             "type": "string"
                           },
                           "fromId": {
-                            "pattern": "^n_[a-z0-9_-]{1,250}$",
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              {
+                                "pattern": "^boundary_[a-z0-9_-]{1,160}$",
+                                "type": "string"
+                              }
+                            ]
                           },
                           "relationId": {
                             "pattern": "^r_[a-z0-9_-]{1,250}$",
                             "type": "string"
                           },
+                          "scope": {
+                            "anyOf": [
+                              {
+                                "const": "overview",
+                                "type": "string"
+                              },
+                              {
+                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                "type": "string"
+                              }
+                            ]
+                          },
                           "toId": {
-                            "pattern": "^n_[a-z0-9_-]{1,250}$",
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              {
+                                "pattern": "^boundary_[a-z0-9_-]{1,160}$",
+                                "type": "string"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -9891,8 +10037,16 @@
                         "additionalProperties": false,
                         "properties": {
                           "a": {
-                            "pattern": "^n_[a-z0-9_-]{1,250}$",
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                "type": "string"
+                              },
+                              {
+                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                "type": "string"
+                              }
+                            ]
                           },
                           "action": {
                             "const": "pair",
@@ -9903,8 +10057,16 @@
                             "type": "string"
                           },
                           "b": {
-                            "pattern": "^n_[a-z0-9_-]{1,250}$",
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                "type": "string"
+                              },
+                              {
+                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                "type": "string"
+                              }
+                            ]
                           },
                           "depth": {
                             "maximum": 5,
@@ -9943,6 +10105,10 @@
                           "relationId": {
                             "pattern": "^r_[a-z0-9_-]{1,250}$",
                             "type": "string"
+                          },
+                          "sectionId": {
+                            "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -9965,6 +10131,18 @@
                           "cursor": {
                             "maxLength": 4096,
                             "type": "string"
+                          },
+                          "scope": {
+                            "anyOf": [
+                              {
+                                "const": "overview",
+                                "type": "string"
+                              },
+                              {
+                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                "type": "string"
+                              }
+                            ]
                           },
                           "term": {
                             "maxLength": 256,
@@ -10064,6 +10242,208 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "kind": {
+                                    "const": "sections",
+                                    "type": "string"
+                                  },
+                                  "sections": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "assignments": {
+                                          "items": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 25000,
+                                          "type": "array"
+                                        },
+                                        "bindings": {
+                                          "items": {
+                                            "maxLength": 1024,
+                                            "type": "string"
+                                          },
+                                          "maxItems": 500,
+                                          "type": "array"
+                                        },
+                                        "color": {
+                                          "pattern": "^#[0-9a-f]{6}$",
+                                          "type": "string"
+                                        },
+                                        "exclusions": {
+                                          "items": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 25000,
+                                          "type": "array"
+                                        },
+                                        "id": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "maxLength": 120,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "members": {
+                                          "items": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 25000,
+                                          "type": "array"
+                                        },
+                                        "parentId": {
+                                          "anyOf": [
+                                            {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "purpose": {
+                                          "maxLength": 500,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "members"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 5000,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "sections"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "section",
+                                    "type": "string"
+                                  },
+                                  "op": {
+                                    "const": "upsert",
+                                    "type": "string"
+                                  },
+                                  "section": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "assignments": {
+                                        "items": {
+                                          "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                          "type": "string"
+                                        },
+                                        "maxItems": 25000,
+                                        "type": "array"
+                                      },
+                                      "bindings": {
+                                        "items": {
+                                          "maxLength": 1024,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 500,
+                                        "type": "array"
+                                      },
+                                      "color": {
+                                        "pattern": "^#[0-9a-f]{6}$",
+                                        "type": "string"
+                                      },
+                                      "exclusions": {
+                                        "items": {
+                                          "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                          "type": "string"
+                                        },
+                                        "maxItems": 25000,
+                                        "type": "array"
+                                      },
+                                      "id": {
+                                        "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "maxLength": 120,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "members": {
+                                        "items": {
+                                          "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                          "type": "string"
+                                        },
+                                        "maxItems": 25000,
+                                        "type": "array"
+                                      },
+                                      "parentId": {
+                                        "anyOf": [
+                                          {
+                                            "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "purpose": {
+                                        "maxLength": 500,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "members"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "op",
+                                  "section"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "section",
+                                    "type": "string"
+                                  },
+                                  "op": {
+                                    "const": "delete",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "op",
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
                                   "note": {
                                     "anyOf": [
                                       {
@@ -10136,6 +10516,1138 @@
                           "at",
                           "expectedRevision",
                           "patch"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "prompt",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "targets": {
+                            "items": {
+                              "pattern": "^(n|r|sec)_[a-z0-9_-]{1,250}$",
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "text": {
+                            "maxLength": 8000,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "targets",
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "draftGet",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "draftPreview",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "batch": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "batchId": {
+                                "pattern": "^[a-z0-9][a-z0-9_-]{7,63}$",
+                                "type": "string"
+                              },
+                              "contextFileIds": {
+                                "items": {
+                                  "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                  "type": "string"
+                                },
+                                "maxItems": 1000,
+                                "type": "array"
+                              },
+                              "intents": {
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "folder": {
+                                          "maxLength": 1024,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "addModule",
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "maxLength": 120,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "parentId": {
+                                          "anyOf": [
+                                            {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "purpose": {
+                                          "maxLength": 500,
+                                          "type": "string"
+                                        },
+                                        "responsibility": {
+                                          "maxLength": 2000,
+                                          "type": "string"
+                                        },
+                                        "sectionId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "sectionId",
+                                        "name",
+                                        "purpose",
+                                        "parentId",
+                                        "folder",
+                                        "responsibility"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "renameCode",
+                                          "type": "string"
+                                        },
+                                        "newName": {
+                                          "maxLength": 120,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "newPath": {
+                                          "maxLength": 1024,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "publicNames": {
+                                          "type": "boolean"
+                                        },
+                                        "sectionId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "sectionId",
+                                        "newName",
+                                        "publicNames"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "destinationFolder": {
+                                          "maxLength": 1024,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "fileIds": {
+                                          "items": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 500,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "split",
+                                          "type": "string"
+                                        },
+                                        "newName": {
+                                          "maxLength": 120,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "newSectionId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        },
+                                        "publicInterface": {
+                                          "maxLength": 2000,
+                                          "type": "string"
+                                        },
+                                        "sectionId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "sectionId",
+                                        "fileIds",
+                                        "newSectionId",
+                                        "newName",
+                                        "destinationFolder",
+                                        "publicInterface"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "folder": {
+                                          "maxLength": 1024,
+                                          "type": "string"
+                                        },
+                                        "goal": {
+                                          "maxLength": 2000,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "merge",
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "maxLength": 120,
+                                          "type": "string"
+                                        },
+                                        "sectionIds": {
+                                          "items": {
+                                            "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "type": "array"
+                                        },
+                                        "survivorId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "sectionIds",
+                                        "survivorId",
+                                        "name",
+                                        "folder",
+                                        "goal"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "destinationSectionId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        },
+                                        "fileIds": {
+                                          "items": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 500,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "moveFile",
+                                          "type": "string"
+                                        },
+                                        "targetPaths": {
+                                          "additionalProperties": {
+                                            "maxLength": 1024,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "propertyNames": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "fileIds",
+                                        "destinationSectionId",
+                                        "targetPaths"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "dependencyKind": {
+                                          "const": "import",
+                                          "type": "string"
+                                        },
+                                        "fromId": {
+                                          "anyOf": [
+                                            {
+                                              "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "addArrow",
+                                          "type": "string"
+                                        },
+                                        "purpose": {
+                                          "maxLength": 2000,
+                                          "type": "string"
+                                        },
+                                        "sourceFileId": {
+                                          "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                          "type": "string"
+                                        },
+                                        "targetFileId": {
+                                          "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                          "type": "string"
+                                        },
+                                        "toId": {
+                                          "anyOf": [
+                                            {
+                                              "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "fromId",
+                                        "toId",
+                                        "sourceFileId",
+                                        "dependencyKind",
+                                        "purpose"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "fromId": {
+                                          "anyOf": [
+                                            {
+                                              "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "deleteArrow",
+                                          "type": "string"
+                                        },
+                                        "relationIds": {
+                                          "items": {
+                                            "pattern": "^r_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 500,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "replacement": {
+                                          "maxLength": 2000,
+                                          "type": "string"
+                                        },
+                                        "toId": {
+                                          "anyOf": [
+                                            {
+                                              "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "fromId",
+                                        "toId",
+                                        "relationIds",
+                                        "replacement"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "fileIds": {
+                                          "items": {
+                                            "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 500,
+                                          "type": "array"
+                                        },
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "deleteCode",
+                                          "type": "string"
+                                        },
+                                        "replacement": {
+                                          "maxLength": 2000,
+                                          "type": "string"
+                                        },
+                                        "sectionId": {
+                                          "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "replacement"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "id": {
+                                          "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "const": "prompt",
+                                          "type": "string"
+                                        },
+                                        "targets": {
+                                          "items": {
+                                            "pattern": "^(n|r|sec)_[a-z0-9_-]{1,250}$",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 500,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "text": {
+                                          "maxLength": 8000,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "targets",
+                                        "text"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                "maxItems": 100,
+                                "type": "array"
+                              },
+                              "prompt": {
+                                "maxLength": 8000,
+                                "type": "string"
+                              },
+                              "title": {
+                                "maxLength": 100,
+                                "type": "string"
+                              },
+                              "verify": {
+                                "items": {
+                                  "maxLength": 300,
+                                  "type": "string"
+                                },
+                                "maxItems": 20,
+                                "type": "array"
+                              },
+                              "writeFileIds": {
+                                "items": {
+                                  "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                  "type": "string"
+                                },
+                                "maxItems": 500,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "batchId",
+                              "prompt",
+                              "writeFileIds",
+                              "contextFileIds",
+                              "verify",
+                              "intents"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "draftSave",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "batchId": {
+                                    "pattern": "^[a-z0-9][a-z0-9_-]{7,63}$",
+                                    "type": "string"
+                                  },
+                                  "contextFileIds": {
+                                    "items": {
+                                      "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                      "type": "string"
+                                    },
+                                    "maxItems": 1000,
+                                    "type": "array"
+                                  },
+                                  "intents": {
+                                    "items": {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "folder": {
+                                              "maxLength": 1024,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "addModule",
+                                              "type": "string"
+                                            },
+                                            "name": {
+                                              "maxLength": 120,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "parentId": {
+                                              "anyOf": [
+                                                {
+                                                  "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "purpose": {
+                                              "maxLength": 500,
+                                              "type": "string"
+                                            },
+                                            "responsibility": {
+                                              "maxLength": 2000,
+                                              "type": "string"
+                                            },
+                                            "sectionId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "sectionId",
+                                            "name",
+                                            "purpose",
+                                            "parentId",
+                                            "folder",
+                                            "responsibility"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "renameCode",
+                                              "type": "string"
+                                            },
+                                            "newName": {
+                                              "maxLength": 120,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "newPath": {
+                                              "maxLength": 1024,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "publicNames": {
+                                              "type": "boolean"
+                                            },
+                                            "sectionId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "sectionId",
+                                            "newName",
+                                            "publicNames"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "destinationFolder": {
+                                              "maxLength": 1024,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "fileIds": {
+                                              "items": {
+                                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                "type": "string"
+                                              },
+                                              "maxItems": 500,
+                                              "minItems": 1,
+                                              "type": "array"
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "split",
+                                              "type": "string"
+                                            },
+                                            "newName": {
+                                              "maxLength": 120,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "newSectionId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            },
+                                            "publicInterface": {
+                                              "maxLength": 2000,
+                                              "type": "string"
+                                            },
+                                            "sectionId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "sectionId",
+                                            "fileIds",
+                                            "newSectionId",
+                                            "newName",
+                                            "destinationFolder",
+                                            "publicInterface"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "folder": {
+                                              "maxLength": 1024,
+                                              "type": "string"
+                                            },
+                                            "goal": {
+                                              "maxLength": 2000,
+                                              "type": "string"
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "merge",
+                                              "type": "string"
+                                            },
+                                            "name": {
+                                              "maxLength": 120,
+                                              "type": "string"
+                                            },
+                                            "sectionIds": {
+                                              "items": {
+                                                "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                                "type": "string"
+                                              },
+                                              "maxItems": 2,
+                                              "minItems": 2,
+                                              "type": "array"
+                                            },
+                                            "survivorId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "sectionIds",
+                                            "survivorId",
+                                            "name",
+                                            "folder",
+                                            "goal"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "destinationSectionId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            },
+                                            "fileIds": {
+                                              "items": {
+                                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                "type": "string"
+                                              },
+                                              "maxItems": 500,
+                                              "minItems": 1,
+                                              "type": "array"
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "moveFile",
+                                              "type": "string"
+                                            },
+                                            "targetPaths": {
+                                              "additionalProperties": {
+                                                "maxLength": 1024,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "propertyNames": {
+                                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                "type": "string"
+                                              },
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "fileIds",
+                                            "destinationSectionId",
+                                            "targetPaths"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "dependencyKind": {
+                                              "const": "import",
+                                              "type": "string"
+                                            },
+                                            "fromId": {
+                                              "anyOf": [
+                                                {
+                                                  "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                                  "type": "string"
+                                                }
+                                              ]
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "addArrow",
+                                              "type": "string"
+                                            },
+                                            "purpose": {
+                                              "maxLength": 2000,
+                                              "type": "string"
+                                            },
+                                            "sourceFileId": {
+                                              "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                              "type": "string"
+                                            },
+                                            "targetFileId": {
+                                              "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                              "type": "string"
+                                            },
+                                            "toId": {
+                                              "anyOf": [
+                                                {
+                                                  "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                                  "type": "string"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "fromId",
+                                            "toId",
+                                            "sourceFileId",
+                                            "dependencyKind",
+                                            "purpose"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "fromId": {
+                                              "anyOf": [
+                                                {
+                                                  "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                                  "type": "string"
+                                                }
+                                              ]
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "deleteArrow",
+                                              "type": "string"
+                                            },
+                                            "relationIds": {
+                                              "items": {
+                                                "pattern": "^r_[a-z0-9_-]{1,250}$",
+                                                "type": "string"
+                                              },
+                                              "maxItems": 500,
+                                              "minItems": 1,
+                                              "type": "array"
+                                            },
+                                            "replacement": {
+                                              "maxLength": 2000,
+                                              "type": "string"
+                                            },
+                                            "toId": {
+                                              "anyOf": [
+                                                {
+                                                  "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                                  "type": "string"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "fromId",
+                                            "toId",
+                                            "relationIds",
+                                            "replacement"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "fileIds": {
+                                              "items": {
+                                                "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                                "type": "string"
+                                              },
+                                              "maxItems": 500,
+                                              "type": "array"
+                                            },
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "deleteCode",
+                                              "type": "string"
+                                            },
+                                            "replacement": {
+                                              "maxLength": 2000,
+                                              "type": "string"
+                                            },
+                                            "sectionId": {
+                                              "pattern": "^sec_[a-z0-9_-]{1,120}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "replacement"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "id": {
+                                              "pattern": "^int_[a-z0-9_-]{1,64}$",
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "const": "prompt",
+                                              "type": "string"
+                                            },
+                                            "targets": {
+                                              "items": {
+                                                "pattern": "^(n|r|sec)_[a-z0-9_-]{1,250}$",
+                                                "type": "string"
+                                              },
+                                              "maxItems": 500,
+                                              "minItems": 1,
+                                              "type": "array"
+                                            },
+                                            "text": {
+                                              "maxLength": 8000,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "targets",
+                                            "text"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 100,
+                                    "type": "array"
+                                  },
+                                  "prompt": {
+                                    "maxLength": 8000,
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "maxLength": 100,
+                                    "type": "string"
+                                  },
+                                  "verify": {
+                                    "items": {
+                                      "maxLength": 300,
+                                      "type": "string"
+                                    },
+                                    "maxItems": 20,
+                                    "type": "array"
+                                  },
+                                  "writeFileIds": {
+                                    "items": {
+                                      "pattern": "^n_[a-z0-9_-]{1,250}$",
+                                      "type": "string"
+                                    },
+                                    "maxItems": 500,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "batchId",
+                                  "prompt",
+                                  "writeFileIds",
+                                  "contextFileIds",
+                                  "verify",
+                                  "intents"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "expectedRevision": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "expectedRevision",
+                          "batch"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "const": "draftSubmit",
+                            "type": "string"
+                          },
+                          "at": {
+                            "pattern": "^[0-9a-f-]{36}$",
+                            "type": "string"
+                          },
+                          "batchId": {
+                            "pattern": "^[a-z0-9][a-z0-9_-]{7,63}$",
+                            "type": "string"
+                          },
+                          "expectedOwnerRevision": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expectedRevision": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "idempotencyKey": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reviewedScopeDigest": {
+                            "pattern": "^[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "batchId",
+                          "expectedRevision",
+                          "reviewedScopeDigest"
                         ],
                         "type": "object"
                       },

@@ -183,7 +183,9 @@ export function AppShell({
   return (
     <RunnerOverviewContext.Provider value={runner}>
       <TooltipProvider>
-        <div className="flex min-h-screen bg-page font-sans text-ink">
+        <div
+          className={`flex bg-page font-sans text-ink ${route?.name === "painter" ? "h-dvh overflow-hidden" : "min-h-screen"}`}
+        >
           <Rail
             active={navKey(route)}
             counts={counts}
@@ -197,7 +199,9 @@ export function AppShell({
               </>
             }
           />
-          <div className="flex min-w-0 flex-1 flex-col px-4 min-[720px]:px-8">
+          <div
+            className={`flex min-w-0 flex-1 flex-col px-4 min-[720px]:px-8 ${route?.name === "painter" ? "min-h-0" : ""}`}
+          >
             <div className="flex h-11 items-center min-[720px]:hidden">
               <HomeLink />
             </div>
@@ -209,7 +213,13 @@ export function AppShell({
               needsYou={counts.inbox}
               harnesses={harnesses}
             />
-            <main className="mx-auto w-full max-w-[1320px] min-w-0 flex-1 pt-6 pb-8 min-[720px]:pb-12">
+            <main
+              className={
+                route?.name === "painter"
+                  ? "mx-auto flex min-h-0 w-full min-w-0 flex-1 flex-col pt-2 pb-14 min-[720px]:pb-2"
+                  : "mx-auto w-full max-w-[1320px] min-w-0 flex-1 pt-6 pb-8 min-[720px]:pb-12"
+              }
+            >
               {children}
             </main>
             <CommandConsole actions={consoleActions.actions} assistant={assistant} />

@@ -4,6 +4,7 @@ export type TaskView = "edit" | "changes" | "questions";
 export type PainterSelection =
   | { kind: "overview" }
   | { kind: "node"; id: string }
+  | { kind: "section"; id: string }
   | { kind: "edge"; from: string; to: string }
   | { kind: "pair"; a: string; b: string }
   | { kind: "impact"; id: string };
@@ -16,7 +17,34 @@ export interface PainterContext {
   file?: string;
   side?: "before" | "after";
   view?: "systems" | "packages" | "services" | "files" | "list";
+  /** Module (section/group) whose canvas is open; absent means the project overview. */
+  sec?: string;
+  /** Right-panel tab; absent means the panel is closed. */
+  panel?: PainterPanelTab;
+  /** Browse list shown when the Browse tab is open. */
+  browse?: PainterBrowseView;
+  /** Search term shown in Browse. */
+  q?: string;
 }
+export type PainterPanelTab = "details" | "prompt" | "tasks" | "browse" | "tools";
+export const PAINTER_PANEL_TABS: readonly PainterPanelTab[] = [
+  "details",
+  "prompt",
+  "tasks",
+  "browse",
+  "tools",
+];
+export type PainterBrowseView =
+  "modules" | "files" | "connections" | "removed" | "search" | "coverage" | "technical";
+export const PAINTER_BROWSE_VIEWS: readonly PainterBrowseView[] = [
+  "modules",
+  "files",
+  "connections",
+  "removed",
+  "search",
+  "coverage",
+  "technical",
+];
 export type Route =
   | { name: "home" }
   | { name: "overview"; pid: string }
@@ -73,6 +101,8 @@ export function parseRoute(path: string): Route | null {
       let selection: PainterSelection = { kind: "overview" };
       if (a === "n" && b && segs.length === 5 && painterId(b)) {
         selection = { kind: "node", id: b };
+      } else if (a === "s" && b && segs.length === 5 && painterId(b)) {
+        selection = { kind: "section", id: b };
       } else if (a === "e" && b && segs.length === 5) {
         const [from, to, extra] = b.split("~");
         if (
@@ -109,6 +139,15 @@ export function parseRoute(path: string): Route | null {
       const task = painterId(params.get("task"));
       const side = params.get("side");
       const view = params.get("view");
+      const sec = painterId(params.get("sec"));
+      const panel = params.get("panel");
+      const browse = params.get("browse");
+      const q = params.get("q");
+      if (sec) context.sec = sec;
+      if (PAINTER_PANEL_TABS.some((tab) => tab === panel)) context.panel = panel as PainterPanelTab;
+      if (PAINTER_BROWSE_VIEWS.some((item) => item === browse))
+        context.browse = browse as PainterBrowseView;
+      if (q && q.length <= 200) context.q = q;
       if (at) context.at = at;
       if (inside) context.inside = inside;
       if (trail?.length && trail.length <= 32 && trail.every((id) => painterId(id)))
@@ -169,13 +208,15 @@ export function formatRoute(route: Route): string {
       const selection = route.selection;
       let p = `${base}/painter`;
       if (selection.kind === "node") p += `/n/${e(selection.id)}`;
+      else if (selection.kind === "section") p += `/s/${e(selection.id)}`;
       else if (selection.kind === "edge") p += `/e/${e(selection.from)}~${e(selection.to)}`;
       else if (selection.kind === "pair") p += `/pair/${e(selection.a)}~${e(selection.b)}`;
       else if (selection.kind === "impact") p += `/impact/${e(selection.id)}`;
       const c = route.context;
       if (c) {
         const q = new URLSearchParams();
-        for (const key of ["at", "inside", "rel", "task"] as const) if (c[key]) q.set(key, c[key]!);
+        for (const key of ["at", "inside", "sec", "rel", "task", "panel", "browse", "q"] as const)
+          if (c[key]) q.set(key, c[key]!);
         if (c.trail?.length) q.set("trail", c.trail.join(","));
         if (c.side) q.set("side", c.side);
         if (c.view) q.set("view", c.view);

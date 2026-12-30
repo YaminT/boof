@@ -1,5 +1,24 @@
 # Painter in Boof
 
+## Authoring the map
+
+The map is a flowchart you can edit. Painter seeds **sections** (features or modules) from the analyzed packages and services, so the first view is never empty. Sections are ordinary editable objects, private to the signed-in owner, and they survive reloads and repainting.
+
+**Sections on the canvas.** Each section is a frame around its member nodes, with a title, a color and a count.
+
+- **New section** (toolbar, or `Alt+N`) adds an empty frame. Rename it in the frame's title field (Enter saves, Escape cancels) and pick a color.
+- Drag a node into a frame to add it, or out of every frame to remove it. A node belongs to one section; dropping it in another moves it.
+- **Collapse** hides a section's nodes behind its title bar. **Delete** removes the section only, never nodes or files.
+- Select several nodes (Shift-drag a box, or Ctrl/Cmd-click), then use **Add selection to section** in the toolbar, including **New section from selection**.
+
+**Add prompt.** Select a node, an arrow (click it on the canvas, or tick _Prompt arrow_ in the Connections list), a section (**Prompt** on its frame), or any mix. The **Add prompt** inspector shows the targets, a scope preview (nodes, files, relationships) and a text box. **Add prompt** creates a regular Boof draft task: your text plus the scope block (section names, files, relations with evidence paths). Painter never calls a model, and the runner stays separate. Arrow prompts label the task with the arrow's relation ids (the first 49 are kept: a task allows 50 labels).
+
+**Task state on the map.** Nodes, arrows and section frames show a badge for their Painter tasks: `queued` (draft, pending or waiting), `running`, `done` or `failed` (failed or stopped). A node also shows tasks aimed at a section that contains it. The badge updates from the event stream, with a 4-second poll as a fallback. A done task gets a **Map changes** link that opens the existing task comparison.
+
+**Keyboard and list parity.** Every action works without the canvas: the _Sections_ list (add, rename, add/remove nodes, delete, select for prompt), the _Nodes_ list (select for prompt, _Move to section_), the _Connections_ list (_Prompt arrow_), and the frame buttons are all focusable. `Alt+N` adds a section, `Alt+P` focuses the prompt box, `Escape` clears the selection.
+
+**Permissions.** Section edits need Painter edit access (trusted `painter:edit`); without it the controls are disabled and the server refuses the save. **Add prompt** needs `tasks:write`; without it the button is disabled with the reason shown and the server answers 403.
+
 **Development plan · 18 December 2026 · Proposed for implementation**
 
 Open a project’s technical view and see its major parts and the arrows between them. Open a part to see its internals. Open an arrow to see what crosses that boundary, where the code lives and how much the analysis can establish. From a task, see which of those relationships changed. All four journeys must work with zero prompts and zero model calls.

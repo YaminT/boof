@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "sections": [
+    {
+      "id": "sec_shop_catalog",
+      "name": "Catalog",
+      "purpose": "Browse products and calculate prices",
+      "folders": ["src/catalog"]
+    },
+    {
+      "id": "sec_shop_cart",
+      "name": "Cart",
+      "purpose": "Collect items and calculate cart totals",
+      "folders": ["src/cart"]
+    },
+    {
+      "id": "sec_shop_checkout",
+      "name": "Checkout",
+      "purpose": "Validate carts and place paid orders",
+      "children": [
+        {
+          "id": "sec_shop_checkout_order",
+          "name": "Order",
+          "purpose": "Place orders and build receipts",
+          "folders": ["src/checkout/order"]
+        },
+        {
+          "id": "sec_shop_checkout_validation",
+          "name": "Validation",
+          "purpose": "Validate carts and stock",
+          "folders": ["src/checkout/validation"]
+        },
+        {
+          "id": "sec_shop_checkout_tests",
+          "name": "Tests",
+          "purpose": "Checkout tests",
+          "folders": ["src/checkout/tests"]
+        }
+      ]
+    },
+    {
+      "id": "sec_shop_payments",
+      "name": "Payments",
+      "purpose": "Authorize payments through a fake gateway",
+      "folders": ["src/payments"]
+    },
+    {
+      "id": "sec_shop_auth",
+      "name": "Auth",
+      "purpose": "Resolve customer identity and sessions",
+      "folders": ["src/auth"]
+    },
+    {
+      "id": "sec_shop_notifications",
+      "name": "Notifications",
+      "purpose": "Build and record order notifications",
+      "folders": ["src/notifications"]
+    }
+  ]
+}
