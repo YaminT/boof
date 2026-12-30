@@ -43,7 +43,6 @@ import {
   BOUNDARY_W,
   COMPACT_RANK_SEP,
   MIN_FIT_ZOOM,
-  MIN_INTERIOR_ZOOM,
   RANK_SEP,
   layoutBounds,
   layoutModules,
@@ -62,6 +61,38 @@ const nodeTypes = {
 };
 const edgeTypes = { bundle: BundleEdge, proposed: ProposedEdge };
 
+/** Progress with elapsed seconds and card-shaped placeholders, so a slow answer never looks empty. */
+function ProgressPlaceholder({ phase }: { phase: "reading" | "painting" }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(
+      () => setSeconds(Math.floor((Date.now() - started) / 1000)),
+      500,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div data-testid="painter-progress" className="absolute inset-0 z-10 p-6">
+      <p role="status" className="m-0 text-[length:var(--text-body)] text-ink">
+        {phase === "painting" ? "Painting the map…" : "Reading project map…"}{" "}
+        <span className="text-ink-muted">
+          {seconds}s{seconds >= 8 ? " · large projects take a little longer" : ""}
+        </span>
+      </p>
+      <div aria-hidden="true" className="mt-6 flex flex-wrap gap-6 opacity-60">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div
+            key={index}
+            className="animate-pulse rounded-xl border border-line bg-surface"
+            style={{ width: 232, height: 120 }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export type Crumb = { id: string; label: string };
 
 export type WorkspaceProps = {
@@ -74,6 +105,8 @@ export type WorkspaceProps = {
   loading: boolean;
   error?: string;
   hasPublication: boolean;
+  /** What the canvas is waiting for, shown as progress instead of a blank map. */
+  phase?: "reading" | "painting" | null;
   /** Ids of the selected cards (modules, files, boundaries). */
   selectedIds: readonly string[];
   statusFor(id: string): { label: string; state: string };
@@ -108,6 +141,9 @@ type Layout = {
   /** Files and proxies: a denser canvas that may fit below 0.85 so nothing hides beside the panel. */
   interior: boolean;
 };
+
+/** Roughly the canvas shape beside the panel; wide chains fold into bands to match it. */
+const CANVAS_ASPECT = 1.7;
 
 function readSaved(pid: string, scope: string, ids: readonly string[]) {
   const saved = new Map<string, Point>();
@@ -170,6 +206,7 @@ export function buildLayout(
     })),
     saved,
     rankSep,
+    CANVAS_ASPECT,
   );
   const kindOf = new Map(items.map((item) => [item.id, item.kind]));
   // Label anchors: the middle of the first rank gap after the source, spread so none collide.
@@ -185,6 +222,10 @@ export function buildLayout(
     const endY = to.y + toSize.height / 2;
     const route = routes.get(`${bundle.fromId}\0${bundle.toId}`);
     const moved = saved.has(bundle.fromId) || saved.has(bundle.toId);
+    if (!route && !moved && endX > 0) {
+      // A long arrow that wraps to another band: keep its label in the free gap beside the source.
+      return { bundle, x: startX + rankSep / 2, y: startY };
+    }
     if (!route || moved || endX <= startX) {
       return { bundle, x: (startX + endX) / 2, y: (startY + endY) / 2 };
     }
@@ -450,13 +491,12 @@ export function PainterWorkspace(props: WorkspaceProps) {
     const instance = flow.current;
     const current = layoutRef.current;
     if (!instance || !current) return Promise.resolve();
-    const floor = scope === "overview" ? MIN_FIT_ZOOM : current.interior ? 0.4 : MIN_INTERIOR_ZOOM;
     return Promise.resolve(
-      instance.fitView({ padding: 0.05, minZoom: floor, maxZoom: 1, duration: 0 }),
+      instance.fitView({ padding: 0.05, minZoom: MIN_FIT_ZOOM, maxZoom: 1, duration: 0 }),
     ).then(() => {
       const zoom = instance.getViewport().zoom;
       // Text in interior cards grows as the canvas shrinks, so it stays about 12 px on screen.
-      setTextBoost(current.interior ? Math.min(1.75, Math.max(1, 1 / zoom)) : 1);
+      setTextBoost(Math.min(1.75, Math.max(1, 1 / zoom)));
       const box = canvasRef.current?.getBoundingClientRect();
       const content = layoutBounds(
         current.nodes.map((node) => ({
@@ -469,7 +509,7 @@ export function PainterWorkspace(props: WorkspaceProps) {
         Boolean(box) && (content.width * zoom > box!.width || content.height * zoom > box!.height),
       );
     });
-  }, [scope]);
+  }, []);
   useEffect(() => {
     if (!layout || !flowReady || !flow.current || fitted.current === layout.signature) return;
     const present = new Set(nodes.map((node) => node.id));
@@ -547,11 +587,16 @@ export function PainterWorkspace(props: WorkspaceProps) {
         <div
           ref={canvasRef}
           data-testid="painter-canvas"
-          className="relative min-h-0 min-w-0 flex-1"
-          style={{ ["--painter-text" as string]: textBoost }}
+          className="group/canvas relative min-h-0 min-w-0 flex-1"
+          data-dense={textBoost > 1.15 ? "true" : "false"}
+          style={{
+            ["--painter-text" as string]: textBoost,
+            ["--painter-card-text" as string]: Math.min(1.2, textBoost),
+          }}
           aria-busy={props.loading}
         >
-          {!props.hasPublication && (
+          {props.phase && <ProgressPlaceholder phase={props.phase} />}
+          {!props.hasPublication && !props.phase && (
             <div
               role="status"
               className="absolute inset-0 z-10 grid place-content-center gap-3 text-center"
@@ -559,7 +604,7 @@ export function PainterWorkspace(props: WorkspaceProps) {
               <p className="m-0 text-[length:var(--text-body)]">
                 No map yet. Paint the project to build the first snapshot.
               </p>
-              {props.onPaint && (
+              {props.onPaint ? (
                 <button
                   type="button"
                   className="focus-ring mx-auto rounded-lg border border-line bg-surface px-4 py-2"
@@ -568,13 +613,13 @@ export function PainterWorkspace(props: WorkspaceProps) {
                 >
                   {props.paintBusy ? "Painting…" : "Paint now"}
                 </button>
+              ) : (
+                <p className="m-0 max-w-sm text-ink-muted">
+                  This key can read the map but not paint it. Ask someone with Painter refresh
+                  access to paint this project.
+                </p>
               )}
             </div>
-          )}
-          {props.hasPublication && props.loading && !projection && (
-            <p role="status" className="absolute left-4 top-3 z-10 m-0 text-ink-muted">
-              Loading map…
-            </p>
           )}
           {props.error && (
             <p

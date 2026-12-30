@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { painterEnabled } from "../lib/painter-capability.js";
 import { api, type TaskView } from "../api.js";
 import type { Route } from "../lib/route.js";
 import { useLive } from "../useLive.js";
@@ -275,7 +276,7 @@ export function PainterPage({
     const controller = makeController();
     paintController.current = controller;
     setBusy(true);
-    setStatus("Painting project…");
+    setStatus("Painting the map…");
     try {
       const response = await api.runPainter<StatusResult>(
         pid,
@@ -304,6 +305,17 @@ export function PainterPage({
       }
     }
   };
+  // An unpainted project paints itself once when the page opens, if this caller may paint.
+  // `Paint now` stays available for re-runs; a failed first paint is not retried automatically.
+  const autoPainted = useRef(new Set<string>());
+  useEffect(() => {
+    if (!ready || publication !== null || busy || !caps.refresh || !painterEnabled(pid)) return;
+    if (autoPainted.current.has(pid)) return;
+    autoPainted.current.add(pid);
+    void paint();
+    // `paint` closes over current state only to read it once; the guard above makes this run once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, publication, busy, caps.refresh, pid]);
   const cancelPaint = () => {
     if (!paintController.current) return;
     paintController.current.abort();
@@ -785,6 +797,15 @@ export function PainterPage({
           ancestors={ancestors}
           projection={projection}
           loading={view.loading || !ready}
+          phase={
+            !ready
+              ? "reading"
+              : busy && publication === null
+                ? "painting"
+                : publication !== null && view.loading && !projection
+                  ? "reading"
+                  : null
+          }
           error={view.error && !projection ? view.error : undefined}
           hasPublication={publication !== null}
           selectedIds={selectedIds}
@@ -823,7 +844,7 @@ export function PainterPage({
               density={density}
               onDensity={(next) => setDensityChoice((current) => ({ ...current, [scope]: next }))}
               nav={nav}
-              status={busy ? "Painting project…" : status}
+              status={busy ? "Painting the map…" : status}
               coverageWarn={coverageWarn}
               stale={stale}
             />

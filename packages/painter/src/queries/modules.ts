@@ -69,13 +69,54 @@ export interface ModuleProjection {
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24);
+interface GraphPathIndex {
+  nodes: EvidenceGraphV2["nodes"];
+  evidence: EvidenceGraphV2["evidence"];
+  nodeCount: number;
+  evidenceCount: number;
+  nodeById: Map<string, EvidenceGraphV2["nodes"][number]>;
+  pathByEvidence: Map<string, string | undefined>;
+  pathByNode: Map<string, string>;
+}
+const pathIndexes = new WeakMap<EvidenceGraphV2, GraphPathIndex>();
+/** One id index per graph object: path lookups stay O(1) instead of scanning every node and evidence row. */
+function graphPathIndex(graph: EvidenceGraphV2): GraphPathIndex {
+  const cached = pathIndexes.get(graph);
+  if (
+    cached &&
+    cached.nodes === graph.nodes &&
+    cached.evidence === graph.evidence &&
+    cached.nodeCount === graph.nodes.length &&
+    cached.evidenceCount === graph.evidence.length
+  )
+    return cached;
+  const nodeById = new Map<string, EvidenceGraphV2["nodes"][number]>();
+  // `find` returned the first match, so keep the first node for a duplicated id.
+  for (const node of graph.nodes) if (!nodeById.has(node.id)) nodeById.set(node.id, node);
+  const pathByEvidence = new Map<string, string | undefined>();
+  for (const item of graph.evidence)
+    if (!pathByEvidence.has(item.id)) pathByEvidence.set(item.id, item.path);
+  const index: GraphPathIndex = {
+    nodes: graph.nodes,
+    evidence: graph.evidence,
+    nodeCount: graph.nodes.length,
+    evidenceCount: graph.evidence.length,
+    nodeById,
+    pathByEvidence,
+    pathByNode: new Map(),
+  };
+  pathIndexes.set(graph, index);
+  return index;
+}
 export function moduleFilePath(graph: EvidenceGraphV2, id: string): string {
-  const node = graph.nodes.find((n) => n.id === id);
-  return (
-    node?.evidence.map((e) => graph.evidence.find((v) => v.id === e)?.path).find(Boolean) ??
-    node?.label ??
-    id
-  );
+  const index = graphPathIndex(graph);
+  const known = index.pathByNode.get(id);
+  if (known !== undefined) return known;
+  const node = index.nodeById.get(id);
+  const path =
+    node?.evidence.map((e) => index.pathByEvidence.get(e)).find(Boolean) ?? node?.label ?? id;
+  index.pathByNode.set(id, path);
+  return path;
 }
 export function moduleAncestors(ownership: ModuleOwnership, id: string): ModuleSection[] {
   const byId = new Map(ownership.sections.map((s) => [s.id, s]));

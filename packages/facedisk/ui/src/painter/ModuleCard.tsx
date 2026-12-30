@@ -14,6 +14,11 @@ import { BOUNDARY_H, BOUNDARY_W, FILE_H, FILE_W, type Point } from "./module-lay
 
 /** Interior cards grow their text with the canvas's `--painter-text` factor so it stays readable when zoomed out. */
 const boost = (px: number) => `calc(${px}px * var(--painter-text, 1))`;
+/** Module cards have fixed slots, so their text grows at most 20 % while the canvas shrinks. */
+const cardBoost = (px: number) => `calc(${px}px * var(--painter-card-text, 1))`;
+
+/** Arrow labels grow at most 30 %: their gap between ranks is fixed. */
+const labelBoost = (px: number) => `calc(${px}px * min(var(--painter-text, 1), 1.3))`;
 
 export type CardActions = {
   open(id: string, event: MouseEvent): void;
@@ -89,23 +94,30 @@ export const ModuleCard = memo(function ModuleCard({ data }: NodeProps) {
           <span
             data-testid="painter-card-name"
             title={card.label}
-            className={`truncate text-[14px] font-semibold leading-[18px] ${mark?.struck ? "line-through" : ""}`}
+            className={`truncate font-semibold ${mark?.struck ? "line-through" : ""}`}
+            style={{ fontSize: cardBoost(14), lineHeight: cardBoost(18) }}
           >
             {card.label}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-[13px] text-ink-muted">
+          <span
+            aria-hidden="true"
+            className="shrink-0 text-ink-muted"
+            style={{ fontSize: cardBoost(13) }}
+          >
             Open ›
           </span>
         </span>
         <span
           data-testid="painter-card-purpose"
-          className="absolute left-3 right-3 top-[28px] line-clamp-2 text-[12px] leading-[16px] text-ink-muted"
+          className="absolute left-3 right-3 top-[28px] line-clamp-2 text-ink-muted"
+          style={{ fontSize: cardBoost(12), lineHeight: cardBoost(16) }}
         >
           {card.purpose}
         </span>
         <span
           data-testid="painter-card-files"
-          className="absolute bottom-[34px] left-3 text-[12px] leading-[16px]"
+          className="absolute bottom-[34px] left-3"
+          style={{ fontSize: cardBoost(12), lineHeight: cardBoost(16) }}
         >
           {card.fileCount} {card.fileCount === 1 ? "file" : "files"}
         </span>
@@ -120,7 +132,8 @@ export const ModuleCard = memo(function ModuleCard({ data }: NodeProps) {
         )}
         <span
           data-testid="painter-card-links"
-          className="absolute bottom-[10px] left-3 text-[12px] leading-[16px] text-ink-muted"
+          className="absolute bottom-[10px] left-3 text-ink-muted"
+          style={{ fontSize: cardBoost(12), lineHeight: cardBoost(16) }}
         >
           In {card.incoming} · Out {card.outgoing}
         </span>
@@ -130,7 +143,8 @@ export const ModuleCard = memo(function ModuleCard({ data }: NodeProps) {
         data-testid="painter-card-status"
         data-state={statusState}
         aria-label={`Tasks for ${card.label}: ${statusLabel}`}
-        className="focus-ring nodrag absolute bottom-[32px] right-2 rounded-md px-1.5 text-[12px] leading-[20px] text-ink-muted underline-offset-2 hover:underline"
+        className="focus-ring nodrag absolute bottom-[32px] right-2 rounded-md px-1.5 text-ink-muted underline-offset-2 hover:underline"
+        style={{ fontSize: cardBoost(12), lineHeight: cardBoost(20) }}
         onClick={() => actions.tasks(card.id)}
       >
         {statusLabel}
@@ -139,7 +153,8 @@ export const ModuleCard = memo(function ModuleCard({ data }: NodeProps) {
         type="button"
         data-testid="painter-card-details"
         aria-label={`Details for ${card.label}`}
-        className="focus-ring nodrag absolute bottom-[8px] right-2 rounded-md px-1.5 text-[12px] leading-[20px] text-accent-brand hover:underline"
+        className="focus-ring nodrag absolute bottom-[8px] right-2 rounded-md px-1.5 text-accent-brand hover:underline"
+        style={{ fontSize: cardBoost(12), lineHeight: cardBoost(20) }}
         onClick={() => actions.details(card.id)}
       >
         Details ⋯
@@ -445,8 +460,8 @@ export function BundleEdge(props: EdgeProps) {
           aria-label={`Details: ${data.fromLabel} to ${data.toLabel}`}
           className="focus-ring nodrag nopan absolute rounded-full border border-line bg-surface px-2 text-ink shadow-sm hover:border-accent-brand"
           style={{
-            fontSize: data.compact ? boost(12) : 12,
-            lineHeight: data.compact ? boost(22) : "22px",
+            fontSize: data.compact ? boost(12) : labelBoost(12),
+            lineHeight: data.compact ? boost(22) : labelBoost(22),
             transform: `translate(-50%, -50%) translate(${data.labelAt.x}px, ${data.labelAt.y}px)`,
             pointerEvents: "all",
             opacity: data.dimmed ? 0.5 : 1,
@@ -454,7 +469,15 @@ export function BundleEdge(props: EdgeProps) {
           }}
           onClick={data.openDetails}
         >
-          {data.compact ? `${data.label} ›` : `${data.label} · Details`}
+          {data.label}
+          {data.compact ? (
+            " ›"
+          ) : (
+            <>
+              <span className="group-data-[dense=true]/canvas:hidden"> · Details</span>
+              <span className="hidden group-data-[dense=true]/canvas:inline"> ›</span>
+            </>
+          )}
           {data.status ? ` · ${data.status}` : ""}
         </button>
       </EdgeLabelRenderer>

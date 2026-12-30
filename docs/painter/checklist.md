@@ -353,3 +353,17 @@ P18 pass 3: 18.2 remains checked. A separate-process CLI/server refresh race now
       [fix30 service benchmark](../.codex-out/fix30-service-bench.json).
 - [x] Pass typecheck, Prettier, build, docs generation, two full `npm test` runs, and the gated
       Painter suites (28 files, 264 tests). See [round 30 report](../.codex-out/fix30-report.md).
+
+## Phase 5 large-project usability
+
+- [x] Index node and evidence ids once per graph (`moduleFilePath` was a linear scan per call, so
+      sections, inventory and views were quadratic). Cache the validated publication per project
+      (pointer, manifest digest and file stat guard it) and the inventory-augmented graph (capture
+      snapshot stat, project realpath). On the 832-file, 15 MB demo publication, status went from
+      about 5 s cold and 3 s warm to 0.54 s cold and 0.05 s warm; an overview view from about 3 s to
+      0.2 s. A synthetic 3000-file graph regression test guards the linear path.
+- [x] First load shows "Reading project map…" with elapsed seconds and placeholder cards; an
+      unpainted project paints itself once for a caller who can paint ("Painting the map…").
+- [x] Overview and interior canvases always fit every card (minimum zoom 0.4); card text and arrow
+      labels grow while the canvas shrinks, wide chains fold into two bands, and disconnected cards
+      sit beside the main chain.

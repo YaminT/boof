@@ -119,6 +119,19 @@ export async function writePainterCaptureData(
   return createHmac("sha256", secret).update(bytes).digest("hex");
 }
 
+/** Cheap identity of the stored capture snapshot (no read, no HMAC); undefined when absent. */
+export async function painterCaptureSnapshotSignature(
+  root: string,
+  projectId: string,
+): Promise<string | undefined> {
+  try {
+    const info = await lstat(snapshotPath(root, projectId));
+    return `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readPainterCaptureSnapshot(
   root: string,
   projectId: string,

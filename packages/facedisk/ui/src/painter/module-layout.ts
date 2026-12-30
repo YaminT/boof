@@ -12,10 +12,8 @@ export const RANK_SEP = 144;
 /** Interior canvases (files and proxies) carry a short label per gap, so their ranks sit closer. */
 export const COMPACT_RANK_SEP = 140;
 export const NODE_SEP = 32;
-/** Overview and module canvases fit at 0.85 or more; a long chain pans instead of shrinking. */
-export const MIN_FIT_ZOOM = 0.85;
-/** Interior canvases (files) may shrink further so every card stays visible beside the panel. */
-export const MIN_INTERIOR_ZOOM = 0.6;
+/** Overview and module canvases always fit every card; card text scales up so it stays readable. */
+export const MIN_FIT_ZOOM = 0.4;
 
 export type LayoutNode = { id: string; kind: "module" | "group" | "file" | "boundary" | "more" };
 export type LayoutEdge = { id: string; fromId: string; toId: string };
@@ -29,6 +27,10 @@ export function sizeOf(kind: LayoutNode["kind"]): { width: number; height: numbe
 
 /** Disconnected components pack into rows no wider than this (about four cards). */
 const MAX_ROW_WIDTH = 1100;
+/** Folded components leave room for disconnected cards beside them. */
+const WRAPPED_ROW_WIDTH = 1500;
+/** More bands make long back-edges cross the whole map; three keeps arrows readable. */
+const MAX_BANDS = 2;
 const COMPONENT_GAP = 40;
 
 /**
@@ -42,6 +44,7 @@ export function layoutModules(
   edges: readonly LayoutEdge[],
   saved: ReadonlyMap<string, Point> = new Map(),
   rankSep: number = RANK_SEP,
+  targetAspect?: number,
 ): { positions: Map<string, Point>; routes: Map<string, Point[]> } {
   const sorted = [...nodes].sort((a, b) => a.id.localeCompare(b.id));
   const known = new Set(sorted.map((node) => node.id));
@@ -74,6 +77,7 @@ export function layoutModules(
     nodes: LayoutNode[];
     local: Map<string, Point>;
     routes: Map<string, Point[]>;
+    used: string[];
     width: number;
     height: number;
   };
@@ -126,34 +130,136 @@ export function layoutModules(
         point.x -= box.x;
         point.y -= box.y;
       }
-    placed.push({ nodes: members, local, routes, width: box.width, height: box.height });
+    placed.push({ nodes: members, local, routes, used, width: box.width, height: box.height });
   }
 
-  const positions = new Map<string, Point>();
-  const routes = new Map<string, Point[]>();
-  let x = 0;
-  let y = 0;
-  let rowHeight = 0;
-  for (const item of placed) {
-    if (x > 0 && x + item.width > MAX_ROW_WIDTH) {
-      x = 0;
-      y += rowHeight + COMPONENT_GAP;
-      rowHeight = 0;
+  /** Packs the components (each optionally folded into `bands` stacked bands) into rows. */
+  const assemble = (bands: number) => {
+    const positions = new Map<string, Point>();
+    const routes = new Map<string, Point[]>();
+    const rowWidth = bands > 1 ? WRAPPED_ROW_WIDTH : MAX_ROW_WIDTH;
+    let x = 0;
+    let y = 0;
+    let rowHeight = 0;
+    let width = 0;
+    for (const item of placed) {
+      let local = item.local;
+      let itemRoutes = item.routes;
+      let itemWidth = item.width;
+      let itemHeight = item.height;
+      if (bands > 1) {
+        local = new Map([...item.local].map(([id, point]) => [id, { ...point }]));
+        itemRoutes = new Map(
+          [...item.routes].map(([key, points]) => [key, points.map((point) => ({ ...point }))]),
+        );
+        wrapRanks(item.nodes, local, itemRoutes, item.used, bands);
+        const box = layoutBounds(item.nodes, local);
+        for (const point of local.values()) {
+          point.x -= box.x;
+          point.y -= box.y;
+        }
+        for (const points of itemRoutes.values())
+          for (const point of points) {
+            point.x -= box.x;
+            point.y -= box.y;
+          }
+        itemWidth = box.width;
+        itemHeight = box.height;
+      }
+      if (x > 0 && x + itemWidth > rowWidth) {
+        x = 0;
+        y += rowHeight + COMPONENT_GAP;
+        rowHeight = 0;
+      }
+      for (const [id, point] of local) positions.set(id, { x: point.x + x, y: point.y + y });
+      for (const [key, points] of itemRoutes)
+        routes.set(
+          key,
+          points.map((point) => ({ x: point.x + x, y: point.y + y })),
+        );
+      x += itemWidth + COMPONENT_GAP;
+      width = Math.max(width, x - COMPONENT_GAP);
+      rowHeight = Math.max(rowHeight, itemHeight);
     }
-    for (const [id, point] of item.local) positions.set(id, { x: point.x + x, y: point.y + y });
-    for (const [key, points] of item.routes)
-      routes.set(
-        key,
-        points.map((point) => ({ x: point.x + x, y: point.y + y })),
-      );
-    x += item.width + COMPONENT_GAP;
-    rowHeight = Math.max(rowHeight, item.height);
+    return { positions, routes, width, height: y + rowHeight };
+  };
+  let result = assemble(1);
+  if (targetAspect) {
+    // Fold wide chains only when it lets the whole map fit the canvas at a clearly larger zoom.
+    const canvasW = targetAspect * 600;
+    const zoomOf = (box: { width: number; height: number }) =>
+      Math.min(1, canvasW / Math.max(1, box.width), 600 / Math.max(1, box.height));
+    let bestZoom = zoomOf(result);
+    for (let bands = 2; bands <= MAX_BANDS; bands++) {
+      const candidate = assemble(bands);
+      const zoom = zoomOf(candidate);
+      if (zoom > bestZoom * 1.08) {
+        result = candidate;
+        bestZoom = zoom;
+      }
+    }
   }
+  const { positions, routes } = result;
   for (const node of sorted) {
     const own = saved.get(node.id);
     if (own) positions.set(node.id, own);
   }
   return { positions, routes };
+}
+
+/**
+ * Folds a wide left-to-right chain into `bandCount` stacked bands of consecutive ranks so it is
+ * canvas-shaped (and therefore fits at a readable zoom). Positions are edited in place.
+ * A route that crosses bands is dropped; its label is then anchored beside the source card.
+ */
+function wrapRanks(
+  members: readonly LayoutNode[],
+  local: Map<string, Point>,
+  routes: Map<string, Point[]>,
+  usedKeys: readonly string[],
+  bandCount: number,
+): void {
+  const centreOf = (node: LayoutNode) => {
+    const point = local.get(node.id)!;
+    return Math.round(point.x + sizeOf(node.kind).width / 2);
+  };
+  const columns = [...new Set(members.map(centreOf))].sort((a, b) => a - b);
+  const bands = Math.min(bandCount, columns.length);
+  if (bands < 2) return;
+  const perBand = Math.ceil(columns.length / bands);
+  const bandOf = new Map<string, number>();
+  const groups: LayoutNode[][] = Array.from({ length: bands }, () => []);
+  for (const node of members) {
+    const band = Math.floor(columns.indexOf(centreOf(node)) / perBand);
+    bandOf.set(node.id, band);
+    groups[band]!.push(node);
+  }
+  let top = 0;
+  for (const group of groups) {
+    if (!group.length) continue;
+    const groupBox = layoutBounds(group, local);
+    const dx = -groupBox.x;
+    const dy = top - groupBox.y;
+    for (const node of group) {
+      const point = local.get(node.id)!;
+      point.x += dx;
+      point.y += dy;
+    }
+    for (const key of usedKeys) {
+      const [from, to] = key.split("\0") as [string, string];
+      if (bandOf.get(from) !== bandOf.get(to) || bandOf.get(from) !== groups.indexOf(group))
+        continue;
+      for (const point of routes.get(key) ?? []) {
+        point.x += dx;
+        point.y += dy;
+      }
+    }
+    top += groupBox.height + COMPONENT_GAP;
+  }
+  for (const key of usedKeys) {
+    const [from, to] = key.split("\0") as [string, string];
+    if (bandOf.get(from) !== bandOf.get(to)) routes.delete(key);
+  }
 }
 
 /** Bounding box of laid-out nodes, used to size the fit and the empty-space checks. */

@@ -101,11 +101,10 @@ test.describe("painter enabled on the server", () => {
     await nav.click();
     await expect(page).toHaveURL(/\/p\/synth\/painter/);
     await expect(page.getByRole("heading", { name: "Painter unavailable" })).toHaveCount(0);
-    const paint = page.getByRole("button", { name: "Paint now" });
-    await expect(paint).toBeVisible();
-    await paint.click();
+    // An unpainted project paints itself once on first open; no click is needed.
     const cards = page.getByTestId("painter-module-card");
     await expect(cards.first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("No map yet")).toHaveCount(0);
     await expect(page.getByTestId("painter-section-frame")).toHaveCount(0);
     await expect(page.getByTestId("painter-file-card")).toHaveCount(0);
     await page.screenshot({ path: join(SHOTS, "real-painter-map.png") });
@@ -326,7 +325,7 @@ test.describe("painter enabled on the server", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, boof);
     await page.goto(`${boof.base}/p/boofcopy/painter`);
-    await page.getByRole("button", { name: "Paint now" }).click();
+    await paintIfNeeded(page);
     await expect(page.getByTestId("painter-module-card").first()).toBeVisible({ timeout: 90_000 });
     // Search finds the receiver file anywhere in the map and opens its containing module.
     const search = page.getByRole("searchbox", { name: "Search the map" });
@@ -385,7 +384,7 @@ test.describe("painter enabled on the server", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, boof);
     await page.goto(`${boof.base}/p/overflow/painter`);
-    await page.getByRole("button", { name: "Paint now" }).click();
+    await paintIfNeeded(page);
     const cards = page.getByTestId("painter-module-card");
     await expect(cards.first()).toBeVisible({ timeout: 60_000 });
     expect(await cards.count()).toBeLessThanOrEqual(12);
@@ -443,7 +442,7 @@ test.describe("painter enabled on the server", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, boof);
     await page.goto(`${boof.base}/p/boof-real/painter`);
-    await page.getByRole("button", { name: "Paint now" }).click();
+    await paintIfNeeded(page);
     await expect(page.getByTestId("painter-module-card").first()).toBeVisible({ timeout: 120_000 });
     expect(await page.getByTestId("painter-module-card").count()).toBeLessThanOrEqual(12);
     const search = page.getByRole("searchbox", { name: "Search the map" });

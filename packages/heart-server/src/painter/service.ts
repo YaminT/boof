@@ -47,6 +47,7 @@ import { registeredGitDirectorySource } from "./git-inventory.js";
 import { looksSecret, readExcerptSource } from "./excerpt.js";
 import { PainterCoordinator } from "./coordinator.js";
 import {
+  painterCaptureSnapshotSignature,
   readPainterCaptureSnapshot,
   readPainterCaptureData,
   readPainterFactsCache,
@@ -488,6 +489,16 @@ export class PainterService {
   private readonly followSeen = new Map<string, number>();
   private readonly followAuth = new Map<string, () => Promise<boolean>>();
   private readonly lastFacts = new Map<string, SyntaxFactsCache>();
+  /** Validated publication per project, reused while the pointer, manifest and files are unchanged. */
+  private readonly publications = new Map<
+    string,
+    {
+      key: string;
+      files: string;
+      value: { stamp: Stamp; graph: EvidenceGraphV2 };
+    }
+  >();
+  private readonly inventoryGraphs = new Map<string, { key: string; graph: EvidenceGraphV2 }>();
   private readonly primes = new Map<string, AbortController>();
   private readonly primeTasks = new Map<string, Promise<void>>();
   private leaseTimer?: ReturnType<typeof setInterval>;
@@ -559,6 +570,8 @@ export class PainterService {
     this.primes.clear();
     this.primeTasks.clear();
     this.lastFacts.clear();
+    this.publications.clear();
+    this.inventoryGraphs.clear();
     for (const controller of this.followers.values()) void controller.stop();
     this.followers.clear();
   }
@@ -587,7 +600,8 @@ export class PainterService {
       throw fail(409, "Painter publication is stale for this project", "painter_publication_stale");
     const dir = join(base, "snapshots", pointer.id);
     try {
-      const stamp = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8")) as Stamp;
+      const manifestText = await readFile(join(dir, "manifest.json"), "utf8");
+      const stamp = JSON.parse(manifestText) as Stamp;
       if (
         !validatePainterManifest(stamp) ||
         stamp.id !== pointer.id ||
@@ -596,6 +610,20 @@ export class PainterService {
         stamp.bytes > 256 * 1024 * 1024
       )
         throw new Error("invalid manifest");
+      // A publication is immutable, so a full re-hash and re-parse is only needed when the files
+      // changed on disk. Size, mtime and inode of every file guard the cached, validated copy.
+      const names = ["graph", ...(stamp.shards ?? []).map((shard) => shard.name)];
+      const files = (
+        await Promise.all(
+          names.map(async (name) => {
+            const info = await stat(join(dir, `${name}.json`));
+            return `${name}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+          }),
+        )
+      ).join("|");
+      const cacheKey = `${pointer.id}:${generation}:${stamp.digest}:${digest(Buffer.from(manifestText))}`;
+      const cached = this.publications.get(projectId);
+      if (cached && cached.key === cacheKey && cached.files === files) return cached.value;
       const bytes = await readFile(join(dir, "graph.json"));
       if (bytes.byteLength !== stamp.bytes || digest(bytes) !== stamp.digest)
         throw new Error("invalid graph");
@@ -613,7 +641,9 @@ export class PainterService {
         !validGraphMembership(graph)
       )
         throw new Error("invalid graph schema");
-      return { stamp, graph };
+      const value = { stamp, graph };
+      this.publications.set(projectId, { key: cacheKey, files, value });
+      return value;
     } catch {
       throw fail(
         409,
@@ -1837,12 +1867,16 @@ export class PainterService {
     graph: EvidenceGraphV2,
   ): Promise<EvidenceGraphV2> {
     if (!projectRoot) return graph;
+    const [signature, realRoot] = await Promise.all([
+      painterCaptureSnapshotSignature(this.root, projectId),
+      realpath(projectRoot).catch(() => ""),
+    ]);
+    const cacheKey = `${stamp.id}:${stamp.digest}:${signature ?? "none"}:${realRoot}`;
+    const cached = this.inventoryGraphs.get(projectId);
+    if (cached && cached.key === cacheKey && signature && cached.graph.evidence === graph.evidence)
+      return cached.graph;
     const snapshot = await readPainterCaptureSnapshot(this.root, projectId);
-    if (
-      !snapshot ||
-      snapshot.graphDigest !== stamp.digest ||
-      snapshot.rootRealpath !== (await realpath(projectRoot).catch(() => ""))
-    )
+    if (!snapshot || snapshot.graphDigest !== stamp.digest || snapshot.rootRealpath !== realRoot)
       return graph;
     const paths = new Set(
       graph.nodes.filter((n) => n.kind === "file").map((n) => moduleFilePath(graph, n.id)),
@@ -1861,7 +1895,9 @@ export class PainterService {
           ? ("test" as const)
           : ("unknown" as const),
       }));
-    return extra.length ? { ...graph, nodes: [...graph.nodes, ...extra] } : graph;
+    const result = extra.length ? { ...graph, nodes: [...graph.nodes, ...extra] } : graph;
+    if (signature) this.inventoryGraphs.set(projectId, { key: cacheKey, graph: result });
+    return result;
   }
 
   private async modules(

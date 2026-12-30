@@ -201,7 +201,7 @@ test("shop sample opens on the real service with no frames", async ({ page }) =>
     await realBoofRoutes(page, lab, key);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${APP}/p/shop/painter?live=1`);
-    await page.getByRole("button", { name: "Paint now" }).first().click();
+    // painter.enabled is on and the key can paint: the first open paints by itself.
     await expect(cards(page).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("painter-section-frame")).toHaveCount(0);
   } finally {
