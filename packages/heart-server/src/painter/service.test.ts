@@ -1,4 +1,14 @@
-import { cp, mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  access,
+  cp,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execSync } from "node:child_process";
@@ -1642,6 +1652,248 @@ it("projects the real shop's exact overview, Checkout, Order and complete invent
   }
 });
 
+it("serves tree metadata and exact dependency summaries for the real shop", async () => {
+  const root = await mkdtemp(join(tmpdir(), "painter-shop-deps-"));
+  const checkout = join(root, "shop");
+  await cp(fileURLToPath(new URL("../../../../examples/painter-shop", import.meta.url)), checkout, {
+    recursive: true,
+  });
+  const service = new PainterService(root);
+  const run = (request: any) =>
+    service.run(
+      "shop",
+      checkout,
+      1,
+      "owner_a1",
+      request,
+      undefined,
+      async () => true,
+    ) as Promise<any>;
+  try {
+    const painted = await run({ action: "paint", mode: "rebuild" }),
+      at = painted.publication.id;
+    const overview = await run({ action: "view", at, scope: "overview" });
+    const byLabel = Object.fromEntries(overview.projection.cards.map((c: any) => [c.label, c]));
+    expect(byLabel.Checkout).toMatchObject({
+      displayParentId: "overview",
+      ownerParentId: null,
+      childCount: 3,
+      semanticChildCount: 3,
+      directFileCount: 0,
+      fileCount: 8,
+    });
+    expect(byLabel.Auth).toMatchObject({
+      childCount: 5,
+      semanticChildCount: 5,
+      directFileCount: 5,
+    });
+    expect(overview.projection.scopeSummary).toMatchObject({
+      id: "overview",
+      kind: "project",
+      childCount: 6,
+      fileCount: 32,
+    });
+    const structural = await run({
+      action: "view",
+      at,
+      scope: "sec_shop_checkout",
+      includeRelationships: false,
+    });
+    expect(structural.projection.bundles).toEqual([]);
+    expect(structural.projection.boundaries).toEqual([]);
+    expect(structural.projection.relationshipsIncluded).toBe(false);
+    expect(
+      structural.projection.cards.map((c: any) => [c.label, c.ownerParentId, c.childCount]),
+    ).toEqual([
+      ["Order", "sec_shop_checkout", 3],
+      ["Tests", "sec_shop_checkout", 3],
+      ["Validation", "sec_shop_checkout", 2],
+    ]);
+
+    // Matrix: the overview partition, density-independent, nonzero ordered cells only.
+    const ids = overview.projection.cards.map((c: any) => c.id);
+    const label = Object.fromEntries(overview.projection.cards.map((c: any) => [c.id, c.label]));
+    const matrix = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      scope: "overview",
+      axisIds: ids,
+    });
+    expect(matrix).toMatchObject({
+      query: "matrix",
+      scope: "overview",
+      totalPairs: 7,
+      pageSize: 256,
+    });
+    expect(matrix.axes.map((a: any) => a.id)).toEqual(ids);
+    expect(matrix.nextCursor).toBeUndefined();
+    const cells = matrix.rows.map((r: any) => `${label[r.fromId]}>${label[r.toId]}`).sort();
+    expect(cells).toEqual([
+      "Cart>Catalog",
+      "Checkout>Auth",
+      "Checkout>Cart",
+      "Checkout>Notifications",
+      "Checkout>Payments",
+      "Notifications>Auth",
+      "Payments>Auth",
+    ]);
+    // Independent check: every cell's count equals the paged canonical connection total.
+    for (const row of matrix.rows) {
+      let total = 0;
+      let cursor: string | undefined;
+      do {
+        const page = await run({
+          action: "connection",
+          at,
+          fromId: row.fromId,
+          toId: row.toId,
+          cursor,
+        });
+        total += page.items.length;
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(row.relationCount).toBe(total);
+      expect(row.relationCount).toBeGreaterThan(0);
+    }
+    expect(matrix.totalRelations).toBe(
+      matrix.rows.reduce((n: number, r: any) => n + r.relationCount, 0),
+    );
+    expect(
+      (
+        await run({
+          action: "view",
+          at,
+          presentation: "dependencies",
+          scope: "overview",
+          axisIds: ids,
+        })
+      ).digest,
+    ).toBe(matrix.digest);
+
+    // Checkout axis expansion: six minus one plus three = 8 axes, still a complete cut.
+    const children = (
+      await run({ action: "view", at, scope: "sec_shop_checkout" })
+    ).projection.cards.map((c: any) => c.id);
+    const expanded = ids.flatMap((id: string) => (id === "sec_shop_checkout" ? children : [id]));
+    const m8 = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      scope: "overview",
+      axisIds: expanded,
+    });
+    expect(m8.axes).toHaveLength(8);
+    expect(m8.axes.some((a: any) => a.id === "sec_shop_checkout")).toBe(false);
+    expect(m8.axes.reduce((n: number, a: any) => n + a.fileCount, 0)).toBe(32);
+    expect(m8.totalPairs).toBeGreaterThanOrEqual(7);
+    // Fixed partitions are validated server-side.
+    for (const bad of [
+      [...ids, "sec_shop_checkout_order"],
+      ids.slice(1),
+      [...ids, ids[0]],
+      [...ids, "sec_nope"],
+      ids.concat(Array.from({ length: 60 }, (_, i) => `sec_x${i}`)),
+    ])
+      await expect(
+        run({ action: "view", at, presentation: "dependencies", scope: "overview", axisIds: bad }),
+      ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      run({ action: "view", at, presentation: "dependencies", scope: "overview" }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      run({ action: "view", at, scope: "overview", axisIds: ids }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      run({
+        action: "view",
+        at,
+        presentation: "dependencies",
+        scope: "overview",
+        axisIds: ids,
+        cursor: "bogus",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+
+    // Order's neighbours: Order sits under Checkout, so siblings are modules, outside are top-level modules.
+    const uses = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      targetId: "sec_shop_checkout_order",
+      direction: "uses",
+    });
+    const usedBy = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      targetId: "sec_shop_checkout_order",
+      direction: "usedBy",
+    });
+    expect(uses).toMatchObject({ query: "neighbors", direction: "uses", pageSize: 50 });
+    const name = (r: any) => `${r.kind}:${r.label}`;
+    expect(uses.rows.length).toBe(uses.totalNeighbors);
+    expect(usedBy.rows.length).toBe(usedBy.totalNeighbors);
+    for (const row of [...uses.rows, ...usedBy.rows]) {
+      expect(row.relationCount).toBeGreaterThan(0);
+      expect(row.neighborId).not.toBe("sec_shop_checkout_order");
+    }
+    // Checkout's other children are modules; ancestry lists the semantic path for Reveal.
+    const sibling = [...uses.rows, ...usedBy.rows].find(
+      (r: any) => r.neighborId === "sec_shop_checkout_validation",
+    );
+    if (sibling) expect(sibling.ancestry.map((a: any) => a.id)).toEqual(["sec_shop_checkout"]);
+    const cartRow = uses.rows.find((r: any) => name(r) === "module:Cart");
+    expect(cartRow?.ancestry).toEqual([]);
+    // Neighbour totals agree with the unpartitioned Checkout totals for outside modules.
+    const checkoutUses = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      targetId: "sec_shop_checkout",
+      direction: "uses",
+    });
+    expect(checkoutUses.rows.map(name)).toEqual([
+      "module:Auth",
+      "module:Cart",
+      "module:Notifications",
+      "module:Payments",
+    ]);
+    const checkoutUsedBy = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      targetId: "sec_shop_checkout",
+      direction: "usedBy",
+    });
+    expect(checkoutUsedBy.rows).toEqual([]);
+    expect(checkoutUsedBy.totalNeighbors).toBe(0);
+    // Cursors bind the query: a cursor from one query is refused by another.
+    await expect(
+      run({
+        action: "view",
+        at,
+        presentation: "dependencies",
+        targetId: "sec_shop_cart",
+        direction: "uses",
+        cursor: "e30",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      run({
+        action: "view",
+        at,
+        presentation: "dependencies",
+        targetId: "n_nope",
+        direction: "uses",
+      }),
+    ).rejects.toMatchObject({ status: 404, code: "invalid_input" });
+  } finally {
+    service.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 describe("draft intents, one idempotent task per batch, and durable task badges", () => {
   it("runs the stale-price Connect Checkout Order → Catalog journey end to end", async () => {
     const root = await mkdtemp(join(tmpdir(), "painter-shop-drafts-"));
@@ -1908,6 +2160,140 @@ describe("draft intents, one idempotent task per batch, and durable task badges"
       await rm(root, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it("reviews and submits a moveModule draft with a stable association and no source change", async () => {
+    const root = await mkdtemp(join(tmpdir(), "painter-shop-movemodule-"));
+    const checkout = join(root, "shop");
+    await cp(
+      fileURLToPath(new URL("../../../../examples/painter-shop", import.meta.url)),
+      checkout,
+      { recursive: true },
+    );
+    const service = new PainterService(root);
+    const tasks = new Map<
+      string,
+      { id: string; status: string; questions: string; labels: string[] }
+    >();
+    const port = {
+      recordLinks: true,
+      create: async (input: { title: string; prompt: string; labels: string[] }) => {
+        const id = `task-${tasks.size + 1}`;
+        tasks.set(id, { id, status: "draft", questions: "none", labels: input.labels });
+        return { id };
+      },
+      findByLabel: async () => null,
+      list: async () => [...tasks.values()],
+    };
+    const run = (request: any) =>
+      service.run(
+        "shop",
+        checkout,
+        1,
+        "owner_a1",
+        request,
+        undefined,
+        async () => true,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        port,
+      ) as Promise<any>;
+    try {
+      const painted = await run({ action: "paint", mode: "rebuild" });
+      const at = painted.publication.id;
+      const listing = await run({
+        action: "files",
+        at,
+        scope: "sec_shop_checkout_order",
+        pageSize: 200,
+      });
+      const order = listing.items.filter((i: any) => i.sectionId === "sec_shop_checkout_order");
+      expect(order.map((i: any) => i.path).sort()).toEqual([
+        "src/checkout/order/place-order.ts",
+        "src/checkout/order/receipt.ts",
+        "src/checkout/order/types.ts",
+      ]);
+      const targetPaths = Object.fromEntries(
+        order.map((i: any) => [i.id, i.path.replace("src/checkout/order/", "src/cart/order/")]),
+      );
+      const retained = order.find((i: any) => i.path.endsWith("types.ts")).id;
+      delete targetPaths[retained];
+      const batch = {
+        batchId: "batch_move_order_1",
+        prompt: "Move Order under Cart",
+        writeFileIds: [],
+        contextFileIds: [],
+        verify: [],
+        intents: [
+          {
+            id: "int_move",
+            kind: "moveModule",
+            sectionId: "sec_shop_checkout_order",
+            destinationParentId: "sec_shop_cart",
+            destinationFolder: "src/cart/order",
+            targetPaths,
+            retainedFileIds: [retained],
+            purpose: "Orders belong with the cart",
+          },
+        ],
+      };
+      // An incomplete path map is a visible error, never a silent partial scope.
+      const bad = await run({
+        action: "draftPreview",
+        at,
+        batch: { ...batch, intents: [{ ...batch.intents[0], retainedFileIds: [] }] },
+      });
+      expect(bad.scope.issues.map((i: any) => i.code)).toContain("missing_target_path");
+      const saved = await run({ action: "draftSave", at, expectedRevision: 0, batch });
+      expect(saved.scope.issues.filter((i: any) => i.level === "error")).toEqual([]);
+      expect(saved.scope.moduleMoves).toEqual([
+        {
+          intentId: "int_move",
+          sectionId: "sec_shop_checkout_order",
+          fromParentId: "sec_shop_checkout",
+          destinationParentId: "sec_shop_cart",
+          destinationFolder: "src/cart/order",
+        },
+      ]);
+      expect(saved.scope.willChange.map((f: any) => f.path)).toContain("src/cart/order/");
+      expect(saved.scope.explicitSectionIds).toEqual(["sec_shop_cart", "sec_shop_checkout_order"]);
+      // The observed tree is unchanged by a draft.
+      const view = await run({ action: "view", at, scope: "sec_shop_checkout" });
+      expect(view.projection.cards.map((c: any) => c.label)).toEqual([
+        "Order",
+        "Tests",
+        "Validation",
+      ]);
+      expect(tasks.size).toBe(0);
+      const submit = await run({
+        action: "draftSubmit",
+        at,
+        batchId: batch.batchId,
+        expectedRevision: 1,
+        reviewedScopeDigest: saved.scope.digest,
+      });
+      expect(submit).toMatchObject({ submitted: true, taskStatus: "draft", queued: false });
+      expect(submit.association.moduleMoves).toEqual(saved.scope.moduleMoves);
+      expect(submit.association.explicitSectionIds).toEqual(saved.scope.explicitSectionIds);
+      expect(tasks.size).toBe(1);
+      const again = await run({
+        action: "draftSubmit",
+        at,
+        batchId: batch.batchId,
+        expectedRevision: 1,
+        reviewedScopeDigest: saved.scope.digest,
+      });
+      expect(again).toMatchObject({ replayed: true, taskId: submit.taskId });
+      expect(tasks.size).toBe(1);
+      // Source bytes are untouched.
+      await expect(access(join(checkout, "src/cart/order"))).rejects.toBeTruthy();
+    } finally {
+      service.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
   it("keeps drafts through a repaint and reports stale source and invalid targets", async () => {
     const root = await mkdtemp(join(tmpdir(), "painter-shop-stale-"));

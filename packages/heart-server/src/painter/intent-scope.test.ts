@@ -385,4 +385,168 @@ describe("intent scope", () => {
     expect(result.issues.map((i) => i.code)).toContain("no_write_scope");
     expect(result.relationIds).toContain("r_place_cart");
   });
+
+  describe("moveModule", () => {
+    const move = (over: Record<string, unknown> = {}, id = "int_mod") =>
+      ({
+        id,
+        kind: "moveModule",
+        sectionId: "sec_order",
+        destinationParentId: "sec_cart",
+        destinationFolder: "src/cart/order",
+        targetPaths: { n_place: "src/cart/order/place-order.ts" },
+        retainedFileIds: ["n_receipt"],
+        purpose: "Orders belong with the cart",
+        ...over,
+      }) as DraftBatch["intents"][number];
+    const codes = (b: DraftBatch, inOwnership = ownership) =>
+      resolveIntentScope(graph, inOwnership, b, { bindings: [] }).issues.map((i) => i.code);
+    it("resolves the whole subtree, importers, retained files and the new folder", () => {
+      const result = scope(batch([move()]));
+      expect(result.issues.filter((i) => i.level === "error")).toEqual([]);
+      const change = new Map(result.willChange.map((f) => [f.path, f]));
+      expect(change.get("src/checkout/order/place-order.ts")?.movedTo).toBe(
+        "src/cart/order/place-order.ts",
+      );
+      expect(change.get("src/cart/order/")).toMatchObject({ proposed: true });
+      expect(change.get("src/checkout/tests/place-order.test.ts")?.reasons).toContain(
+        "importer path update",
+      );
+      expect(change.has("src/checkout/order/receipt.ts")).toBe(false);
+      expect(result.contextOnly.find((f) => f.path.endsWith("receipt.ts"))?.reasons).toEqual([
+        "stays in place",
+      ]);
+      expect(result.targetSectionIds).toEqual(
+        expect.arrayContaining(["sec_cart", "sec_checkout", "sec_order"]),
+      );
+      expect(result.explicitSectionIds).toEqual(["sec_cart", "sec_order"]);
+      expect(result.moduleMoves).toEqual([
+        {
+          intentId: "int_mod",
+          sectionId: "sec_order",
+          fromParentId: "sec_checkout",
+          destinationParentId: "sec_cart",
+          destinationFolder: "src/cart/order",
+        },
+      ]);
+      expect(result.summary[0]).toMatch(/Move module "Order".*Cart/);
+      expect(scope(batch([move()])).digest).toBe(result.digest);
+      expect(scope(batch([move({ destinationFolder: "src/cart/orders" })])).digest).not.toBe(
+        result.digest,
+      );
+    });
+    it("moves to the project root with a null parent", () => {
+      const result = scope(
+        batch([move({ destinationParentId: null, destinationFolder: "src/order" })]),
+      );
+      expect(result.moduleMoves?.[0].destinationParentId).toBeNull();
+      expect(result.summary[0]).toMatch(/project root/);
+    });
+    it("keeps an empty module's folder in the reviewed scope", () => {
+      const withEmpty: ModuleOwnership = {
+        ...ownership,
+        sections: [...ownership.sections, { id: "sec_empty", label: "Empty", parentId: null }],
+      };
+      const result = resolveIntentScope(
+        graph,
+        withEmpty,
+        batch([
+          move({
+            sectionId: "sec_empty",
+            targetPaths: {},
+            retainedFileIds: [],
+            destinationFolder: "src/cart/empty",
+          }),
+        ]),
+        { bindings: [] },
+      );
+      expect(result.issues.filter((i) => i.level === "error")).toEqual([]);
+      expect(result.issues.map((i) => i.code)).not.toContain("no_write_scope");
+      expect(result.willChange).toEqual([
+        expect.objectContaining({ path: "src/cart/empty/", proposed: true }),
+      ]);
+    });
+    it("rejects self, descendant, group, unknown and contradictory destinations", () => {
+      expect(codes(batch([move({ destinationParentId: "sec_order" })]))).toContain(
+        "hierarchy_cycle",
+      );
+      expect(
+        codes(
+          batch([
+            move({
+              sectionId: "sec_checkout",
+              destinationParentId: "sec_order",
+              targetPaths: {},
+              retainedFileIds: ["n_place", "n_receipt", "n_placetest"],
+            }),
+          ]),
+        ),
+      ).toContain("hierarchy_cycle");
+      expect(codes(batch([move({ destinationParentId: "sec_auto_abc123" })]))).toContain(
+        "group_destination",
+      );
+      expect(codes(batch([move({ destinationParentId: "sec_nowhere" })]))).toContain(
+        "unknown_target",
+      );
+      expect(
+        codes(
+          batch([
+            move({ sectionId: "sec_order", destinationParentId: "sec_tests" }, "int_a"),
+            move({ sectionId: "sec_tests", destinationParentId: "sec_order" }, "int_b"),
+          ]),
+        ),
+      ).toContain("hierarchy_cycle");
+      expect(codes(batch([move(), move({}, "int_two")]))).toContain("conflict");
+    });
+    it("requires an exact, disjoint, complete path map", () => {
+      expect(codes(batch([move({ retainedFileIds: [] })]))).toContain("missing_target_path");
+      expect(codes(batch([move({ retainedFileIds: ["n_receipt", "n_place"] })]))).toContain(
+        "retained_conflict",
+      );
+      expect(
+        codes(
+          batch([
+            move({
+              targetPaths: {
+                n_place: "src/cart/order/place-order.ts",
+                n_cart: "src/cart/order/c.ts",
+              },
+            }),
+          ]),
+        ),
+      ).toContain("not_member");
+      expect(codes(batch([move({ retainedFileIds: ["n_receipt", "n_cart"] })]))).toContain(
+        "not_member",
+      );
+      expect(codes(batch([move({ targetPaths: { n_place: "src/elsewhere/p.ts" } })]))).toContain(
+        "outside_destination",
+      );
+      expect(
+        codes(batch([move({ targetPaths: { n_place: "src/catalog/catalog.ts" } })])),
+      ).toContain("outside_destination");
+      expect(
+        codes(
+          batch([
+            move({
+              destinationFolder: "src/catalog",
+              targetPaths: { n_place: "src/catalog/pricing.ts" },
+            }),
+          ]),
+        ),
+      ).toEqual(expect.arrayContaining(["path_collision", "folder_exists"]));
+      expect(
+        codes(batch([move({ destinationFolder: "../x", targetPaths: { n_place: "../x/p.ts" } })])),
+      ).toContain("invalid_path");
+    });
+    it("conflicts with other intents that claim the same files", () => {
+      expect(
+        codes(
+          batch([
+            move(),
+            { id: "int_del", kind: "deleteCode", sectionId: "sec_order", replacement: "" },
+          ]),
+        ),
+      ).toEqual(expect.arrayContaining(["conflict", "deleted_target"]));
+    });
+  });
 });

@@ -23,8 +23,31 @@ export interface ModuleViewQuery {
   scope: "overview" | string;
   density?: "all" | "strongest" | "selected";
   selectedIds?: string[];
+  /** Structural reads set this false to skip bundle and boundary construction. */
+  includeRelationships?: boolean;
 }
-export interface ModuleCard {
+export interface ModuleTreeMetadata {
+  /** The requested scope, including a `sec_auto_*` group. */
+  displayParentId: string;
+  /** Semantic section parent; the direct owner for a file; null at project level. */
+  ownerParentId: string | null;
+  /** Immediate display children after automatic grouping. */
+  childCount: number;
+  /** Immediate real sections plus directly owned files, through any nested groups. */
+  semanticChildCount: number;
+  directFileCount: number;
+}
+export interface ModuleScopeSummary {
+  id: string;
+  kind: "project" | "module" | "group";
+  label: string;
+  ownerParentId: string | null;
+  childCount: number;
+  semanticChildCount: number;
+  directFileCount: number;
+  fileCount: number;
+}
+export interface ModuleCard extends ModuleTreeMetadata {
   id: string;
   kind: "module" | "group" | "file";
   label: string;
@@ -65,6 +88,9 @@ export interface ModuleProjection {
   hiddenBundles: number;
   density: "all" | "strongest" | "selected";
   limits: { content: 12; boundary: 4; strongestBundles: 12 };
+  scopeSummary: ModuleScopeSummary;
+  /** Present (false) only when the caller skipped relationship work. */
+  relationshipsIncluded?: false;
 }
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const hash = (value: unknown) =>
@@ -261,6 +287,72 @@ export function moduleNodeFiles(graph: EvidenceGraphV2): Map<string, NodeId> {
   }
   return result;
 }
+/** Exact immediate-child counts for sections, groups and files, derived once per projection. */
+function treeMetadata(
+  graph: EvidenceGraphV2,
+  ownership: ModuleOwnership & { groups: ModuleGroup[] },
+  sections: Map<string, ModuleSection>,
+  groups: ModuleGroup[],
+) {
+  const fileIds = new Set(graph.nodes.filter((n) => n.kind === "file").map((n) => n.id as string));
+  const childSections = new Map<string, string[]>();
+  for (const s of ownership.sections) {
+    const key = s.parentId ?? "overview";
+    (childSections.get(key) ?? childSections.set(key, []).get(key)!).push(s.id);
+  }
+  const directFiles = new Map<string, string[]>();
+  for (const [file, owner] of Object.entries(ownership.fileOwners))
+    if (fileIds.has(file))
+      (directFiles.get(owner) ?? directFiles.set(owner, []).get(owner)!).push(file);
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const childGroups = new Map<string, number>();
+  for (const g of groups) childGroups.set(g.parentId, (childGroups.get(g.parentId) ?? 0) + 1);
+  const realMembers = (id: string, seen = new Set<string>()): string[] => {
+    const g = groupById.get(id);
+    if (!g || seen.has(id)) return [id];
+    seen.add(id);
+    return g.memberIds.flatMap((m) => realMembers(m, seen));
+  };
+  const semanticParent = (id: string): string | null => {
+    let g = groupById.get(id);
+    if (!g) return null;
+    const seen = new Set<string>();
+    while (groupById.has(g.parentId) && !seen.has(g.id)) {
+      seen.add(g.id);
+      g = groupById.get(g.parentId)!;
+    }
+    return g.parentId === "overview" ? null : g.parentId;
+  };
+  return (id: string, scope: string) => {
+    let semantic: string[];
+    let displayCount: number;
+    let ownerParentId: string | null;
+    if (id === "overview") {
+      semantic = childSections.get("overview") ?? [];
+      displayCount = childGroups.get("overview") || semantic.length;
+      ownerParentId = null;
+    } else if (groupById.has(id)) {
+      semantic = [...new Set(realMembers(id).filter((m) => !groupById.has(m)))];
+      displayCount = childGroups.get(id) || groupById.get(id)!.memberIds.length;
+      ownerParentId = semanticParent(id);
+    } else if (sections.has(id)) {
+      semantic = [...(childSections.get(id) ?? []), ...(directFiles.get(id) ?? [])];
+      displayCount = childGroups.get(id) || semantic.length;
+      ownerParentId = sections.get(id)!.parentId ?? null;
+    } else {
+      semantic = [];
+      displayCount = 0;
+      ownerParentId = ownership.fileOwners[id] ?? null;
+    }
+    return {
+      displayParentId: scope,
+      ownerParentId,
+      childCount: displayCount,
+      semanticChildCount: semantic.length,
+      directFileCount: semantic.filter((m) => !sections.has(m)).length,
+    };
+  };
+}
 export function buildModuleProjection(
   graph: EvidenceGraphV2,
   input: ModuleOwnership,
@@ -312,8 +404,9 @@ export function buildModuleProjection(
   const relations = [...new Map(graph.relations.map((r) => [r.id, r])).values()].sort((a, b) =>
     cmp(a.id, b.id),
   );
+  const withRelationships = query.includeRelationships !== false;
   const touching = new Map<string, Set<string>>();
-  for (const r of relations) {
+  for (const r of withRelationships ? relations : []) {
     const a = nodeFiles.get(r.from),
       b = nodeFiles.get(r.to);
     if (!a || !b) continue;
@@ -359,7 +452,7 @@ export function buildModuleProjection(
     });
   const proxy = new Map(boundaries.flatMap((b) => b.sectionIds.map((id) => [id, b.id] as const)));
   const buckets = new Map<string, { fromId: string; toId: string; relations: RelationFact[] }>();
-  for (const r of relations) {
+  for (const r of withRelationships ? relations : []) {
     const a = nodeFiles.get(r.from),
       b = nodeFiles.get(r.to);
     if (!a || !b || (!local.has(a) && !local.has(b))) continue;
@@ -387,6 +480,7 @@ export function buildModuleProjection(
       ),
     }))
     .sort((a, b) => b.relationCount - a.relationCount || cmp(a.id, b.id));
+  const meta = treeMetadata(graph, ownership, bySection, groups);
   const cards: ModuleCard[] = ids.map((id) => {
     const s = bySection.get(id),
       g = groups.find((g) => g.id === id),
@@ -400,6 +494,7 @@ export function buildModuleProjection(
       incoming: all.filter((b) => b.toId === id).length,
       outgoing: all.filter((b) => b.fromId === id).length,
       taskSummary: { state: "unavailable" },
+      ...meta(id, scope),
       ...(g ? { automatic: true } : {}),
       ...(!s && !g
         ? {
@@ -440,6 +535,19 @@ export function buildModuleProjection(
     hiddenBundles: all.length - bundles.length,
     density,
     limits: { content: 12, boundary: 4, strongestBundles: 12 },
+    scopeSummary: {
+      id: scope,
+      kind: scope === "overview" ? "project" : group ? "group" : "module",
+      label: group?.label ?? bySection.get(scope)?.label ?? trail[0].label,
+      ownerParentId: scope === "overview" ? null : (meta(scope, scope).ownerParentId ?? null),
+      childCount: meta(scope, scope).childCount,
+      semanticChildCount: meta(scope, scope).semanticChildCount,
+      directFileCount: meta(scope, scope).directFileCount,
+      fileCount: moduleFiles(graph, ownership, scope).filter(
+        (f) => scope !== "overview" || ownership.fileOwners[f],
+      ).length,
+    },
+    ...(withRelationships ? {} : { relationshipsIncluded: false as const }),
   };
 }
 

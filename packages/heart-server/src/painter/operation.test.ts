@@ -502,4 +502,65 @@ describe("draft actions", () => {
       }),
     ).rejects.toMatchObject({ code: "painter_publication_missing" });
   });
+
+  it("accepts exactly the two dependency view shapes and the structural flag", () => {
+    const at = "00000000-0000-0000-0000-000000000000";
+    const ok = (request: object) =>
+      PainterRunInput.safeParse({
+        projectId: "fixture-project",
+        request: { action: "view", at, ...request },
+      }).success;
+    expect(
+      ok({ presentation: "dependencies", scope: "overview", axisIds: ["sec_a", "sec_b"] }),
+    ).toBe(true);
+    expect(
+      ok({ presentation: "dependencies", scope: "sec_a", axisIds: ["n_x"], cursor: "c" }),
+    ).toBe(true);
+    expect(ok({ presentation: "dependencies", targetId: "sec_a", direction: "uses" })).toBe(true);
+    expect(
+      ok({ presentation: "dependencies", targetId: "n_a", direction: "usedBy", cursor: "c" }),
+    ).toBe(true);
+    expect(ok({ scope: "overview", includeRelationships: false })).toBe(true);
+    // shapes cannot be mixed or half-specified, and need the discriminator
+    expect(ok({ presentation: "dependencies", scope: "overview" })).toBe(false);
+    expect(ok({ presentation: "dependencies", targetId: "sec_a" })).toBe(false);
+    expect(ok({ presentation: "dependencies", direction: "uses" })).toBe(false);
+    expect(
+      ok({
+        presentation: "dependencies",
+        scope: "overview",
+        axisIds: ["sec_a"],
+        targetId: "sec_a",
+        direction: "uses",
+      }),
+    ).toBe(false);
+    expect(
+      ok({ presentation: "dependencies", targetId: "sec_a", direction: "uses", scope: "overview" }),
+    ).toBe(false);
+    expect(
+      ok({ presentation: "dependencies", scope: "overview", axisIds: ["sec_a"], density: "all" }),
+    ).toBe(false);
+    expect(
+      ok({
+        presentation: "dependencies",
+        scope: "overview",
+        axisIds: ["sec_a"],
+        includeRelationships: false,
+      }),
+    ).toBe(false);
+    expect(ok({ scope: "overview", axisIds: ["sec_a"] })).toBe(false);
+    expect(ok({ scope: "overview", targetId: "sec_a", direction: "uses" })).toBe(false);
+    expect(ok({ presentation: "dependencies", scope: "overview", axisIds: [] })).toBe(false);
+    expect(
+      ok({
+        presentation: "dependencies",
+        scope: "overview",
+        axisIds: Array.from({ length: 65 }, (_, i) => `sec_${i}`),
+      }),
+    ).toBe(false);
+    expect(ok({ presentation: "dependencies", scope: "overview", axisIds: ["bad id"] })).toBe(
+      false,
+    );
+    expect(ok({ presentation: "graph", scope: "overview", axisIds: ["sec_a"] })).toBe(false);
+  });
 });

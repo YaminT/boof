@@ -214,6 +214,7 @@ function linkFor(
     ],
     relationIds: scope.relationIds,
     proposedEndpoints: scope.proposedEndpoints,
+    ...(scope.moduleMoves ? { moduleMoves: scope.moduleMoves } : {}),
     reviewedScope: {
       digest: scope.digest,
       willChange: scope.willChange,

@@ -566,17 +566,153 @@ function MergeForm({ init }: { init: Extract<EditorForm, { kind: "merge" }> }) {
   );
 }
 
+function MoveModuleForm({ init }: { init: Extract<EditorForm, { kind: "moveModule" }> }) {
+  const ed = useEditor();
+  const [sectionId, setSectionId] = useState(init.sectionId ?? "");
+  const [dest, setDest] = useState(init.destinationId ?? "");
+  const [folder, setFolder] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [retained, setRetained] = useState<string[]>([]);
+  const [paths, setPaths] = useState<Record<string, string>>({});
+  const candidates = sectionFiles(sectionId, ed.files.items);
+  const excluded = ed.sections
+    .filter((section) => {
+      const seen = new Set<string>();
+      let id: string | undefined = section.id;
+      while (id && !seen.has(id)) {
+        if (id === sectionId) return true;
+        seen.add(id);
+        id = ed.sections.find((parent) => parent.id === id)?.parentId;
+      }
+      return false;
+    })
+    .map((section) => section.id);
+  const common = candidates[0]?.path.split("/").slice(0, -1) ?? [];
+  while (common.length && candidates.some((file) => !file.path.startsWith(common.join("/") + "/")))
+    common.pop();
+  const targets = Object.fromEntries(
+    candidates
+      .filter((file) => !retained.includes(file.id))
+      .map((file) => [
+        file.id,
+        paths[file.id] ??
+          (folder.trim()
+            ? `${folder.replace(/\/$/, "")}/${file.path.slice(common.length ? common.join("/").length + 1 : 0)}`
+            : ""),
+      ]),
+  );
+  const currentParent = ed.sections.find((section) => section.id === sectionId)?.parentId;
+  return (
+    <Frame
+      title="Move module"
+      badge="Code change · review every path. Nested module IDs and ownership stay intact; source files remain unchanged until the task result is reviewed."
+      onBack={ed.finish}
+    >
+      <SectionSelect
+        label="Module to move"
+        value={sectionId}
+        onChange={(value) => {
+          setSectionId(value);
+          setPaths({});
+          setRetained([]);
+          setDest("");
+        }}
+      />
+      <p className="m-0">
+        Current parent: {currentParent ? ed.labelOf(currentParent) : "Project root"}
+      </p>
+      <SectionSelect
+        label="Destination parent"
+        value={dest}
+        onChange={setDest}
+        exclude={excluded}
+        none="Project root"
+      />
+      <Text label="Destination folder" value={folder} onChange={setFolder} />
+      <Text label="Purpose of move" value={purpose} onChange={setPurpose} multiline />
+      <fieldset className="m-0 grid gap-2 rounded border border-line p-2">
+        <legend>Review paths ({candidates.length} files)</legend>
+        {ed.files.loading && <p role="status">Loading file inventory…</p>}
+        {ed.files.error && (
+          <p role="alert">
+            {ed.files.error}. Reopen after refreshing the map to review the complete inventory.
+          </p>
+        )}
+        {candidates.map((file) => (
+          <div key={file.id} className="grid gap-1 border-b border-line pb-2">
+            <p className="m-0 break-all font-mono text-[12px]">{file.path}</p>
+            <label className="flex gap-2">
+              <input
+                type="checkbox"
+                checked={retained.includes(file.id)}
+                onChange={(event) => {
+                  ed.touch();
+                  setRetained(
+                    event.target.checked
+                      ? [...retained, file.id]
+                      : retained.filter((id) => id !== file.id),
+                  );
+                }}
+              />
+              Retain {file.path} in place
+            </label>
+            {!retained.includes(file.id) && (
+              <Text
+                label={`Target path for ${file.path}`}
+                value={targets[file.id] ?? ""}
+                onChange={(value) => setPaths({ ...paths, [file.id]: value })}
+              />
+            )}
+          </div>
+        ))}
+      </fieldset>
+      <p className="m-0 text-ink-muted">
+        Review shows moved paths, retained files as context, the destination folder and affected
+        importers before creating a task.
+      </p>
+      <Footer
+        label="Add to draft changes"
+        disabled={
+          !sectionId ||
+          ed.files.loading ||
+          Boolean(ed.files.error) ||
+          excluded.includes(dest) ||
+          !folder.trim() ||
+          !purpose.trim() ||
+          candidates.length > 500 ||
+          Object.values(targets).some((path) => !path.trim())
+        }
+        reason="Choose a valid parent, folder and purpose, and review each moved or retained file (maximum 500)."
+        onCancel={ed.finish}
+        onAdd={() => {
+          ed.draft.addIntent({
+            id: newIntentId(),
+            kind: "moveModule",
+            sectionId,
+            destinationParentId: dest || null,
+            destinationFolder: folder.trim(),
+            targetPaths: targets,
+            retainedFileIds: retained,
+            purpose: purpose.trim(),
+          });
+          ed.finish();
+        }}
+      />
+    </Frame>
+  );
+}
+
 function MoveFileForm({ init }: { init: Extract<EditorForm, { kind: "moveFile" }> }) {
   const ed = useEditor();
   const [fileId, setFileId] = useState(init.fileId ?? "");
-  const [dest, setDest] = useState("");
+  const [dest, setDest] = useState(init.destinationId ?? "");
   const [target, setTarget] = useState("");
   const current = ed.pathOf(fileId);
   const effective = target || (fileId ? current : "");
   return (
     <Frame
       title="Move file"
-      badge="Code change · moves the file and updates its importers. Dragging a card only changes where it sits on the map."
+      badge="Code change · moves the file and updates its importers. The observed tree stays in place until the result is reviewed."
       onBack={ed.finish}
     >
       <FileSelect
@@ -627,7 +763,7 @@ function ConnectForm({ init }: { init: Extract<EditorForm, { kind: "connect" }> 
   return (
     <Frame
       title="Connect"
-      badge="Code change · proposes that the source imports the destination. A dotted Proposed arrow shows on the map; no import exists yet."
+      badge="Code change · proposes that the source imports the destination. A Proposed row appears in Details; no import exists yet."
       onBack={ed.finish}
     >
       <EndpointSelect
@@ -854,6 +990,8 @@ export function EditForm({ form }: { form: EditorForm }) {
       return <SplitForm init={form} />;
     case "merge":
       return <MergeForm init={form} />;
+    case "moveModule":
+      return <MoveModuleForm init={form} />;
     case "moveFile":
       return <MoveFileForm init={form} />;
     case "connect":
@@ -876,6 +1014,11 @@ export function EditActions() {
     { label: "Rename code", form: { kind: "renameCode" }, hint: "Rename a module's code" },
     { label: "Split", form: { kind: "split" }, hint: "Extract files into a new module" },
     { label: "Merge", form: { kind: "merge" }, hint: "Combine two modules" },
+    {
+      label: "Move module",
+      form: { kind: "moveModule" },
+      hint: "Review a module’s parent and code paths",
+    },
     { label: "Move file", form: { kind: "moveFile" }, hint: "Move a file to another module" },
     { label: "Delete code", form: { kind: "deleteCode" }, hint: "Remove a module or file" },
   ];

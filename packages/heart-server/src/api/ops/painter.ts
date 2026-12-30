@@ -61,17 +61,54 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
   z.strictObject({ action: z.literal("follow"), enabled: z.boolean() }),
   z.strictObject({ action: z.literal("paint"), mode: z.enum(["check", "rebuild"]) }),
-  z.strictObject({
-    action: z.literal("view"),
-    at,
-    inside: nodeId.optional(),
-    scope: scope.optional(),
-    density: z.enum(["all", "strongest", "selected"]).optional(),
-    selectedIds: z.array(z.string().max(160)).max(16).optional(),
-    mode: z.enum(["systems", "packages", "files"]).optional(),
-    servicesOnly: z.boolean().optional(),
-    cursor: z.string().max(4096).optional(),
-  }),
+  z
+    .strictObject({
+      action: z.literal("view"),
+      at,
+      inside: nodeId.optional(),
+      scope: scope.optional(),
+      density: z.enum(["all", "strongest", "selected"]).optional(),
+      selectedIds: z.array(z.string().max(160)).max(16).optional(),
+      mode: z.enum(["systems", "packages", "files"]).optional(),
+      servicesOnly: z.boolean().optional(),
+      cursor: z.string().max(4096).optional(),
+      includeRelationships: z.boolean().optional(),
+      presentation: z.literal("dependencies").optional(),
+      axisIds: z
+        .array(z.union([sectionId, nodeId]))
+        .min(1)
+        .max(64)
+        .optional(),
+      targetId: z.union([sectionId, nodeId]).optional(),
+      direction: z.enum(["uses", "usedBy"]).optional(),
+    })
+    .refine(
+      (value) => {
+        const matrix = value.axisIds !== undefined || (value.presentation && value.scope);
+        const neighbors = value.targetId !== undefined || value.direction !== undefined;
+        if (!value.presentation)
+          return (
+            value.axisIds === undefined &&
+            value.targetId === undefined &&
+            value.direction === undefined
+          );
+        if (value.inside || value.mode || value.servicesOnly !== undefined || value.density)
+          return false;
+        if (value.selectedIds || value.includeRelationships !== undefined) return false;
+        if (neighbors)
+          return (
+            !matrix &&
+            value.targetId !== undefined &&
+            value.direction !== undefined &&
+            value.scope === undefined
+          );
+        return value.scope !== undefined && value.axisIds !== undefined;
+      },
+      {
+        message:
+          "dependency views need presentation dependencies with exactly one of {scope,axisIds} or {targetId,direction}",
+      },
+    ),
   z.strictObject({ action: z.literal("section"), at, sectionId }),
   z.strictObject({
     action: z.literal("files"),
@@ -227,7 +264,7 @@ export const PainterRunOutput = z.strictObject({
 export const painterRun = defineOp({
   name: "painter.run",
   title: "Run Painter",
-  description: `Reads or refreshes a private, source-bound Painter snapshot, inspects connections and evidence, compares a task's verified committed base and head, or saves your layout and notes. Every request needs projects:read and painter:read plus project access; paint needs trusted painter:refresh, save needs trusted painter:edit, excerpts need trusted painter:source, and task comparisons need tasks:read. Task history is read from local Git objects without checkout or patch text. Module queries: view {at,scope:"overview"|sectionId,density?:all|strongest|selected,selectedIds?:string[]} returns projection {scope,ancestors,cards,boundaries,bundles,totalBundles,hiddenBundles,density,limits}. Cards have id,kind:module|group|file,label,purpose,fileCount,taskSummary,incoming,outgoing and optional path,role,automatic. Boundaries have id,kind:boundary|more,label,sectionIds,incoming,outgoing. Bundles have id,fromId,toId,relationIds,relationCount,operationCount,siteCount,channels. Caps: overview 12 cards/no boundaries; interiors 12+4; Strongest 12 bundles. Section detail uses {action:section,at,sectionId}. Files uses {action:files,at,scope?,category?:all|application|project,term?,pageSize?:1..200,cursor?}; returns items,total,nextCursor. Connection accepts section/file/proxy endpoints and scope for proxies; pair accepts section/node endpoints; impact accepts sectionId; search accepts scope. Pages bind publication, owner revision and filters. Declaration is version 1 {modules:[{id,name,purpose,parentId?,bindings:string[]}]}, 256 KiB maximum. The equivalent nested form is {version:1,sections:[{id,name,purpose,folders?:string[],children?:Section[]}]}. Invalid/changed metadata is reported as moduleDeclaration without replacing owner metadata. Draft changes (owner-private, no model, no source change): draftGet {at}; draftPreview {at,batch?}; draftSave {at,expectedRevision,batch|null}; draftSubmit {at,batchId,expectedRevision,reviewedScopeDigest,expectedOwnerRevision?,idempotencyKey?}. A batch is {batchId,title?,prompt,writeFileIds,contextFileIds,verify[],intents[]}; intents are addModule, renameCode, split, merge, moveFile, addArrow, deleteArrow, deleteCode and prompt. Save and preview return scope {willChange,contextOnly,verify:{commands,tests},targetSectionIds,relationIds,proposedEndpoints,summary,issues,digest}; save/get/preview also return stale {source,ownerRevision,declaration} and difference. draftSave needs trusted painter:edit and answers 409 painter_edit_conflict for a stale draft revision. draftSubmit needs painter:edit and tasks:write and creates exactly one draft task per batchId (never queued); a retry returns the same taskId with replayed:true. A rejected submit is HTTP 200 {submitted:false,reason:invalid|scope_changed|owner_stale|scope_too_large|prompt_too_large,scope,issues,difference}. The task association {batchId,taskId,targetSectionIds,files,relationIds,proposedEndpoints,reviewedScope} is stored durably and is not limited by task labels. Cards and bundles carry taskSummary {state:none|draft|queued|running|needs_input|failed|done,total,counts,taskIds,inherited?,legacy?} rolled up from descendants with ids de-duplicated (unavailable without tasks:read). No model is called.`,
+  description: `Reads or refreshes a private, source-bound Painter snapshot, inspects connections and evidence, compares a task's verified committed base and head, or saves your layout and notes. Every request needs projects:read and painter:read plus project access; paint needs trusted painter:refresh, save needs trusted painter:edit, excerpts need trusted painter:source, and task comparisons need tasks:read. Task history is read from local Git objects without checkout or patch text. Module queries: view {at,scope:"overview"|sectionId,density?:all|strongest|selected,selectedIds?:string[]} returns projection {scope,ancestors,cards,boundaries,bundles,totalBundles,hiddenBundles,density,limits}. Cards have id,kind:module|group|file,label,purpose,fileCount,taskSummary,incoming,outgoing and optional path,role,automatic. Every card also has tree metadata displayParentId (the requested scope, including a sec_auto_ group),ownerParentId (semantic section parent, direct owner for a file, null at project level),childCount (immediate display children after grouping),semanticChildCount and directFileCount (fileCount stays the distinct descendant count); the projection has scopeSummary {id,kind:project|module|group,label,ownerParentId,childCount,semanticChildCount,directFileCount,fileCount}. includeRelationships:false skips bundles and boundaries (projection.relationshipsIncluded:false). Dependency summaries use view with presentation:"dependencies" and exactly one shape. Matrix {at,presentation,scope:"overview"|sectionId,axisIds:string[1..64],cursor?}: axisIds must be a disjoint complete partition of the scope's owned files (sections, groups or file ids; empty modules allowed; unowned root files are outside) and returns {presentation,query:"matrix",scope,digest,axes:[{id,kind,label,fileCount}],totalPairs,totalRelations,pageSize:256,rows:[{fromId,toId,relationCount,operationCount,siteCount,channels}],nextCursor?}; rows are the ordered nonzero cells (row uses column, diagonals omitted) in axis order. Neighbours {at,presentation,targetId:sectionId|groupId|fileId,direction:uses|usedBy,cursor?} return {presentation,query:"neighbors",targetId,direction,digest,totalNeighbors,totalRelations,pageSize:50,rows:[{neighborId,kind:module|file,label,path?,ancestry:[{id,label}],relationCount,operationCount,siteCount,channels}],nextCursor?} over the disjoint partition of everything outside the target along its ancestor path (sibling modules and directly owned files at every level, plus unowned files), sorted modules then files by NFC-lowercase label or path then id. Cursors bind publication, owner revision, query and digest. Boundaries have id,kind:boundary|more,label,sectionIds,incoming,outgoing. Bundles have id,fromId,toId,relationIds,relationCount,operationCount,siteCount,channels. Caps: overview 12 cards/no boundaries; interiors 12+4; Strongest 12 bundles. Section detail uses {action:section,at,sectionId}. Files uses {action:files,at,scope?,category?:all|application|project,term?,pageSize?:1..200,cursor?}; returns items,total,nextCursor. Connection accepts section/file/proxy endpoints and scope for proxies; pair accepts section/node endpoints; impact accepts sectionId; search accepts scope. Pages bind publication, owner revision and filters. Declaration is version 1 {modules:[{id,name,purpose,parentId?,bindings:string[]}]}, 256 KiB maximum. The equivalent nested form is {version:1,sections:[{id,name,purpose,folders?:string[],children?:Section[]}]}. Invalid/changed metadata is reported as moduleDeclaration without replacing owner metadata. Draft changes (owner-private, no model, no source change): draftGet {at}; draftPreview {at,batch?}; draftSave {at,expectedRevision,batch|null}; draftSubmit {at,batchId,expectedRevision,reviewedScopeDigest,expectedOwnerRevision?,idempotencyKey?}. A batch is {batchId,title?,prompt,writeFileIds,contextFileIds,verify[],intents[]}; intents are addModule, renameCode, split, merge, moveFile, moveModule, addArrow, deleteArrow, deleteCode and prompt. Save and preview return scope {willChange,contextOnly,verify:{commands,tests},targetSectionIds,relationIds,proposedEndpoints,summary,issues,digest}; save/get/preview also return stale {source,ownerRevision,declaration} and difference. draftSave needs trusted painter:edit and answers 409 painter_edit_conflict for a stale draft revision. draftSubmit needs painter:edit and tasks:write and creates exactly one draft task per batchId (never queued); a retry returns the same taskId with replayed:true. A rejected submit is HTTP 200 {submitted:false,reason:invalid|scope_changed|owner_stale|scope_too_large|prompt_too_large,scope,issues,difference}. The task association {batchId,taskId,targetSectionIds,files,relationIds,proposedEndpoints,reviewedScope} is stored durably and is not limited by task labels. Cards and bundles carry taskSummary {state:none|draft|queued|running|needs_input|failed|done,total,counts,taskIds,inherited?,legacy?} rolled up from descendants with ids de-duplicated (unavailable without tasks:read). No model is called.`,
   scope: "painter:read",
   projectScoped: true,
   input: PainterRunInput,

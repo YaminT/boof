@@ -352,6 +352,25 @@ export interface N8nUpdateInput {
   rotateWebhookSecret?: boolean;
 }
 
+/** Dependency matrix: axisIds is a disjoint complete partition (<=64) of the scope's owned files. */
+export interface PainterDependencyMatrixRequest {
+  action: "view";
+  at: string;
+  presentation: "dependencies";
+  scope: string;
+  axisIds: string[];
+  cursor?: string;
+}
+/** Selected-target neighbours: everything outside the target, partitioned along its ancestor path. */
+export interface PainterDependencyNeighborsRequest {
+  action: "view";
+  at: string;
+  presentation: "dependencies";
+  targetId: string;
+  direction: "uses" | "usedBy";
+  cursor?: string;
+}
+
 export type PainterRequest =
   | { action: "status" }
   | { action: "follow"; enabled: boolean }
@@ -366,7 +385,11 @@ export type PainterRequest =
       mode?: "systems" | "packages" | "files";
       servicesOnly?: boolean;
       cursor?: string;
+      /** false skips bundle and boundary construction for structural reads. */
+      includeRelationships?: boolean;
     }
+  | PainterDependencyMatrixRequest
+  | PainterDependencyNeighborsRequest
   | { action: "section"; at: string; sectionId: string }
   | {
       action: "files";
@@ -499,6 +522,18 @@ export type PainterDraftIntent =
     }
   | {
       id: string;
+      kind: "moveModule";
+      sectionId: string;
+      /** null is the project root; automatic groups are never destinations. */
+      destinationParentId: string | null;
+      destinationFolder: string;
+      /** Every moved file of the subtree; the rest must be listed in retainedFileIds. */
+      targetPaths: Record<string, string>;
+      retainedFileIds: string[];
+      purpose: string;
+    }
+  | {
+      id: string;
       kind: "addArrow";
       fromId: string;
       toId: string;
@@ -561,9 +596,17 @@ export interface PainterDraftScope {
   explicitSectionIds: string[];
   relationIds: string[];
   proposedEndpoints: PainterProposedEndpoint[];
+  moduleMoves?: PainterModuleMove[];
   summary: string[];
   issues: PainterIntentIssue[];
   digest: string;
+}
+export interface PainterModuleMove {
+  intentId: string;
+  sectionId: string;
+  fromParentId: string | null;
+  destinationParentId: string | null;
+  destinationFolder: string;
 }
 export interface PainterDraftState {
   schema: 1;
@@ -605,6 +648,7 @@ export interface PainterTaskLink {
   }>;
   relationIds: string[];
   proposedEndpoints: PainterProposedEndpoint[];
+  moduleMoves?: PainterModuleMove[];
   reviewedScope: {
     digest: string;
     willChange: PainterScopeFile[];
@@ -699,6 +743,15 @@ export interface PainterModuleView {
       path?: string;
       role?: "Source" | "Test";
       automatic?: boolean;
+      /** The requested scope, including a sec_auto_* group. */
+      displayParentId: string;
+      /** Semantic section parent; the direct owner for a file; null at project level. */
+      ownerParentId: string | null;
+      /** Immediate display children after grouping. */
+      childCount: number;
+      /** Immediate real sections plus directly owned files. */
+      semanticChildCount: number;
+      directFileCount: number;
     }>;
     boundaries: Array<{
       id: string;
@@ -723,5 +776,68 @@ export interface PainterModuleView {
     hiddenBundles: number;
     density: "all" | "strongest" | "selected";
     limits: { content: 12; boundary: 4; strongestBundles: 12 };
+    scopeSummary: {
+      id: string;
+      kind: "project" | "module" | "group";
+      label: string;
+      ownerParentId: string | null;
+      childCount: number;
+      semanticChildCount: number;
+      directFileCount: number;
+      fileCount: number;
+    };
+    /** Present (false) only when the request set includeRelationships:false. */
+    relationshipsIncluded?: false;
   };
+}
+
+export interface PainterDependencyCounts {
+  relationCount: number;
+  operationCount: number;
+  siteCount: number;
+  channels: Record<string, number>;
+}
+interface PainterDependencyResultBase {
+  publication: PainterModuleView["publication"];
+  ownerRevision: number;
+  moduleDeclaration: PainterModuleView["moduleDeclaration"];
+  presentation: "dependencies";
+  /** Partition/query digest bound into every cursor. */
+  digest: string;
+  nextCursor?: string;
+}
+/** Result of PainterDependencyMatrixRequest: ordered nonzero cells, row uses column. */
+export interface PainterDependencyMatrix extends PainterDependencyResultBase {
+  query: "matrix";
+  scope: string;
+  axes: Array<{
+    id: string;
+    kind: "module" | "group" | "file";
+    label: string;
+    fileCount: number;
+    path?: string;
+    automatic?: true;
+  }>;
+  totalPairs: number;
+  totalRelations: number;
+  pageSize: 256;
+  rows: Array<PainterDependencyCounts & { fromId: string; toId: string }>;
+}
+/** Result of PainterDependencyNeighborsRequest. */
+export interface PainterDependencyNeighbors extends PainterDependencyResultBase {
+  query: "neighbors";
+  targetId: string;
+  direction: "uses" | "usedBy";
+  totalNeighbors: number;
+  totalRelations: number;
+  pageSize: 50;
+  rows: Array<
+    PainterDependencyCounts & {
+      neighborId: string;
+      kind: "module" | "file";
+      label: string;
+      path?: string;
+      ancestry: Array<{ id: string; label: string }>;
+    }
+  >;
 }

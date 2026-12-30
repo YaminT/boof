@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Crumb } from "./PainterWorkspace.js";
-import type { ModuleProjection, Stamp } from "./types.js";
+import type { Stamp } from "./types.js";
 import type { PainterNavigation } from "./usePainterNavigation.js";
 
 const chrome =
@@ -84,6 +84,32 @@ export function PainterHeader({
           })}
         </ol>
       </nav>
+      <div
+        role="group"
+        aria-label="View"
+        className="flex shrink-0 overflow-hidden rounded-lg border border-line"
+      >
+        {(
+          [
+            ["tree", "Tree"],
+            ["dependencies", "Dependencies"],
+            ["list", "List"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            data-testid={`painter-view-${value}`}
+            aria-pressed={nav.view === value}
+            className={`focus-ring px-3 py-1.5 text-[13.6px] ${
+              nav.view === value ? "bg-accent font-semibold" : "bg-surface text-ink-muted"
+            }`}
+            onClick={() => nav.setView(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <form
         role="search"
         className="shrink-0"
@@ -117,27 +143,20 @@ export function PainterHeader({
   );
 }
 
-/** Compact source footer: snapshot identity, connection density, Coverage and live status. */
+/** Compact source footer: snapshot identity, Coverage and live status. */
 export function PainterFooter({
   publication,
-  projection,
-  density,
-  onDensity,
   nav,
   status,
   coverageWarn,
   stale,
 }: {
   publication: Stamp | null;
-  projection?: ModuleProjection;
-  density: "all" | "strongest" | "selected";
-  onDensity(next: "all" | "strongest" | "selected"): void;
   nav: PainterNavigation;
   status: string;
   coverageWarn: boolean;
   stale: boolean;
 }) {
-  const drawn = projection ? projection.bundles.length : 0;
   return (
     <footer className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-3 py-1 text-[13px] text-ink-muted">
       <span>
@@ -146,27 +165,6 @@ export function PainterFooter({
           ? ` · Updated ${new Date(publication.generation).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · map ${publication.digest.slice(0, 8)}`
           : ""}
       </span>
-      {projection && projection.totalBundles > 0 && (
-        <span role="radiogroup" aria-label="Connections:" className="flex items-center gap-2">
-          <span>Connections:</span>
-          {(["all", "strongest", "selected"] as const).map((value) => (
-            <label key={value} className="flex items-center gap-1">
-              <input
-                type="radio"
-                name="painter-density"
-                checked={density === value}
-                onChange={() => onDensity(value)}
-              />
-              {value === "all" ? "All" : value === "strongest" ? "Strongest" : "Selected"}
-            </label>
-          ))}
-          {projection.hiddenBundles > 0 && (
-            <span data-testid="painter-hidden-count">
-              {drawn} of {projection.totalBundles} connections
-            </span>
-          )}
-        </span>
-      )}
       <span role="status" className="min-w-0 flex-1 truncate">
         {stale ? "The latest request failed. The last complete map remains available." : status}
       </span>

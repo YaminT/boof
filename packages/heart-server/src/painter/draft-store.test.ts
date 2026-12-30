@@ -100,4 +100,32 @@ describe("Painter draft store", () => {
       draftBatch.safeParse({ ...big, writeFileIds: [...big.writeFileIds, "n_extra"] }).success,
     ).toBe(false);
   });
+
+  it("validates the moveModule intent shape", () => {
+    const intent = {
+      id: "int_move",
+      kind: "moveModule",
+      sectionId: "sec_order",
+      destinationParentId: null,
+      destinationFolder: "src/order",
+      targetPaths: { n_a: "src/order/a.ts" },
+      retainedFileIds: ["n_b"],
+      purpose: "tidy",
+    };
+    const ok = (over: object) =>
+      draftBatch.safeParse(batch({ intents: [{ ...intent, ...over } as never] })).success;
+    expect(ok({})).toBe(true);
+    expect(ok({ destinationParentId: "sec_cart" })).toBe(true);
+    expect(ok({ destinationParentId: undefined })).toBe(false);
+    expect(ok({ targetPaths: { bad: "x" } })).toBe(false);
+    expect(ok({ retainedFileIds: ["bad"] })).toBe(false);
+    expect(ok({ destinationFolder: "" })).toBe(false);
+    expect(ok({ extra: 1 })).toBe(false);
+    expect(ok({ retainedFileIds: Array.from({ length: 501 }, (_, i) => `n_${i}`) })).toBe(false);
+    expect(
+      ok({
+        targetPaths: Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`n_${i}`, "p"])),
+      }),
+    ).toBe(false);
+  });
 });

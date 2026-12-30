@@ -56,6 +56,7 @@ async function serveSynthetic(
     return route.fulfill({ json: { action: request.action, result } });
   });
   return async () => {
+    await page.unrouteAll({ behavior: "wait" });
     service.close();
     await rm(dataRoot, { recursive: true, force: true });
   };
@@ -89,17 +90,20 @@ const SHOP = {
 };
 
 const APP = "http://127.0.0.1:5321/boof";
-const cards = (page: Page) => page.getByTestId("painter-module-card");
+const nodes = (page: Page) => page.getByTestId("painter-tree-node");
+const modules = (page: Page) =>
+  page.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]');
 const crumb = (page: Page) => page.getByRole("navigation", { name: "Map breadcrumb" });
 
-test("overview is one bounded canvas with a closed panel and cards that open", async ({ page }) => {
+test("overview is one bounded canvas with a closed panel and a minimal tree", async ({ page }) => {
   const external: string[] = [];
   const cleanup = await serveSynthetic(page, await f13Graph(), external);
   try {
     for (const width of [1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${APP}/p/demo/painter?live=1`);
-      await expect(cards(page).first()).toBeVisible();
+      await expect(nodes(page).first()).toBeVisible();
+      await expect(page.getByTestId("painter-panel")).toHaveCount(0);
       const sizes = await page.evaluate(() => ({
         w: document.documentElement.clientWidth,
         sw: document.documentElement.scrollWidth,
@@ -125,40 +129,50 @@ test("overview is one bounded canvas with a closed panel and cards that open", a
   }
 });
 
-test("a card opens its module, Back and the breadcrumb return, and reload keeps scope", async ({
+test("Focus tree here makes a module the root; Back, the breadcrumb and reload keep it", async ({
   page,
 }) => {
   const cleanup = await serveSynthetic(page, await f13Graph(), []);
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${APP}/p/demo/painter?live=1`);
-    await expect(cards(page)).toHaveCount(1);
-    await page.getByTestId("painter-card-open").first().click();
+    await expect(modules(page)).toHaveCount(1);
+    // The body selects (it never changes the displayed root); Focus tree here is a named action.
+    await modules(page).getByTestId("painter-node-select").click();
+    await expect(page).not.toHaveURL(/sec=/);
+    await page.getByRole("button", { name: "Focus tree here" }).click();
     await expect(page).toHaveURL(/sec=/);
     await expect(crumb(page)).toContainText("General");
+    await expect(page.getByTestId("painter-panel")).toHaveCount(0);
+    await expect(
+      page.locator('[data-testid="painter-tree-node"][data-tree-kind="root"]'),
+    ).toContainText("General");
     await page.reload();
     await expect(page).toHaveURL(/sec=/);
     await expect(crumb(page)).toContainText("General");
     await page.goBack();
     await expect(page).not.toHaveURL(/sec=/);
-    await expect(cards(page)).toHaveCount(1);
+    await expect(modules(page)).toHaveCount(1);
   } finally {
     await cleanup();
   }
 });
 
-test("Details opens the panel with keyboard access and Escape closes it", async ({ page }) => {
+test("a node body opens Details with keyboard access and Escape closes it", async ({ page }) => {
   const cleanup = await serveSynthetic(page, await f13Graph(), []);
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${APP}/p/demo/painter?live=1`);
-    await expect(cards(page)).toHaveCount(1);
-    await page.getByTestId("painter-card-details").first().click();
+    await expect(modules(page)).toHaveCount(1);
+    await expect(page.getByTestId("painter-panel")).toHaveCount(0);
+    await modules(page).focus();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/panel=details/);
     await expect(page.getByRole("tab", { name: "Details" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Tasks" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tab", { name: "Details" })).toHaveCount(0);
+    await expect(modules(page)).toBeFocused();
   } finally {
     await cleanup();
   }
@@ -169,7 +183,7 @@ test("Files lists the snapshot and search works from the header", async ({ page 
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${APP}/p/demo/painter?live=1`);
-    await expect(cards(page)).toHaveCount(1);
+    await expect(modules(page)).toHaveCount(1);
     await page.getByRole("button", { name: "Files" }).click();
     await expect(page.getByTestId("painter-file-totals")).toBeVisible();
     await expect(page.getByTestId("painter-file-row").first()).toBeVisible();
@@ -181,14 +195,16 @@ test("Files lists the snapshot and search works from the header", async ({ page 
   }
 });
 
-test("a large chain keeps the overview inside the card cap", async ({ page }) => {
+test("a large chain keeps the overview inside the fanout and node caps", async ({ page }) => {
   const cleanup = await serveSynthetic(page, f14Graph(120), []);
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${APP}/p/demo/painter?live=1`);
     await expect(page.getByText("Map is ready")).toBeVisible();
-    expect(await cards(page).count()).toBeLessThanOrEqual(12);
-    await expect(page.getByTestId("painter-file-card")).toHaveCount(0);
+    await expect(nodes(page).first()).toBeVisible();
+    expect(await modules(page).count()).toBeLessThanOrEqual(12);
+    expect(await nodes(page).count()).toBeLessThanOrEqual(13);
+    await expect(page.locator('[data-tree-kind="file"]')).toHaveCount(0);
   } finally {
     await cleanup();
   }
@@ -202,8 +218,9 @@ test("shop sample opens on the real service with no frames", async ({ page }) =>
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${APP}/p/shop/painter?live=1`);
     // painter.enabled is on and the key can paint: the first open paints by itself.
-    await expect(cards(page).first()).toBeVisible({ timeout: 30_000 });
+    await expect(nodes(page).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("painter-section-frame")).toHaveCount(0);
+    await expect(page.getByTestId("painter-panel")).toHaveCount(0);
   } finally {
     await lab.close();
   }

@@ -98,7 +98,7 @@ function ModulesList() {
                 onChange={() => prompt.toggleTarget(section.id)}
               />
               <button type="button" className={link} onClick={() => nav.openScope(section.id)}>
-                Open {section.label}
+                Focus tree on {section.label}
               </button>
               <button
                 type="button"
@@ -246,9 +246,6 @@ function ConnectionsList() {
       <Heading>Connections</Heading>
       <p role="status" className="m-0 text-ink-muted">
         {shown ? `${shown.totalBundles} at this level` : "Loading…"}
-        {projection && projection.hiddenBundles > 0
-          ? ` · ${projection.totalBundles - projection.hiddenBundles} of ${projection.totalBundles} drawn`
-          : ""}
       </p>
       <ul aria-label="Connections list" className="m-0 list-none p-0">
         {(shown?.bundles ?? []).map((bundle) => (

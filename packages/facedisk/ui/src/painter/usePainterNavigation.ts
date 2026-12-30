@@ -25,6 +25,8 @@ export function usePainterNavigation(
   const scope = context?.sec ?? "overview";
   const tab = context?.panel;
   const selection = route.selection;
+  const view: "tree" | "list" | "dependencies" =
+    context?.view === "list" || context?.view === "dependencies" ? context.view : "tree";
 
   const go = useCallback(
     (nextSelection: PainterSelection, patch: Partial<Record<keyof PainterContext, unknown>>) => {
@@ -46,7 +48,8 @@ export function usePainterNavigation(
       tab,
       selection,
       context,
-      /** Replaces the canvas with a module's contents (or the overview). */
+      view,
+      /** Focus tree here: makes a section or group the displayed root (or the project overview). */
       openScope(id: string, extra?: { selection?: PainterSelection }) {
         const keepPanel = tab && tab !== "details" ? tab : undefined;
         go(extra?.selection ?? { kind: "overview" }, {
@@ -71,6 +74,35 @@ export function usePainterNavigation(
       clearSelection() {
         go({ kind: "overview" }, {});
       },
+      /** Empty canvas: no selection, no panel (and no dependency highlights). */
+      clear() {
+        go({ kind: "overview" }, { panel: undefined, browse: undefined, q: undefined });
+      },
+      /** Keeps a selection outline but closes the panel (a collapse hid the old selection). */
+      selectQuietly(next: PainterSelection) {
+        go(next, { panel: undefined, browse: undefined, q: undefined });
+      },
+      /** Tree, Dependencies or List for the displayed root; the tree is the default. */
+      setView(next: "tree" | "list" | "dependencies") {
+        go(selection, { view: next === "tree" ? undefined : next });
+      },
+      /** The complete contents list of a section or group, outside the drawing limits. */
+      openContents(id: string) {
+        go(
+          { kind: "overview" },
+          {
+            sec: id === "overview" ? undefined : id,
+            panel: undefined,
+            browse: undefined,
+            q: undefined,
+            at: undefined,
+            inside: undefined,
+            trail: undefined,
+            rel: undefined,
+            view: "list",
+          },
+        );
+      },
       openPanel(next: PainterPanelTab, browse?: PainterBrowseView, q?: string) {
         go(selection, {
           panel: next,
@@ -85,6 +117,6 @@ export function usePainterNavigation(
         go(selection, patch);
       },
     }),
-    [context, go, scope, selection, tab],
+    [context, go, scope, selection, tab, view],
   );
 }

@@ -18,8 +18,7 @@ function cleanEnv(home: string): NodeJS.ProcessEnv {
     USERPROFILE: home,
     XDG_CONFIG_HOME: join(home, ".config"),
   };
-  for (const k of ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"])
-    delete env[k];
+  for (const k of Object.keys(env)) if (k.startsWith("ANTHROPIC_")) delete env[k];
   return env;
 }
 
@@ -243,7 +242,28 @@ export async function startRealBoof(opts: {
 export async function makeRealBoofProject(dir: string): Promise<void> {
   const source = process.env.BOOF_PAINTER_REAL_TREE;
   if (!source) throw new Error("BOOF_PAINTER_REAL_TREE is required for the real Boof project");
-  await cp(source, dir, { recursive: true, force: true });
+  // Freeze source only, never copy another checkout's git metadata, installed tools or live data.
+  const excluded = new Set([
+    ".git",
+    "node_modules",
+    ".codex-out",
+    "dist",
+    "test-results",
+    "playwright-report",
+    ".boof",
+  ]);
+  await cp(source, dir, {
+    recursive: true,
+    force: true,
+    filter: (path) =>
+      !path
+        .slice(source.length)
+        .split(/[\\/]/)
+        .some((part) => excluded.has(part)),
+  });
+  git(dir, "init", "-q");
+  git(dir, "add", ".");
+  git(dir, "commit", "-qm", "frozen current Boof source fixture");
 }
 
 /** A bounded large file scope that produces an overflow endpoint and a verifiable edge. */

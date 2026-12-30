@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { PainterDependencyNeighbors } from "../api-types.js";
+import { useDependencyPages } from "./useDependencyPages.js";
 import { api } from "../api.js";
+import type { PainterSelection } from "../lib/route.js";
+import { sectionChain } from "./draft-overlay.js";
 import { usePainter } from "./panel-context.js";
 import { usePainterQuery } from "./usePainterQuery.js";
 import type {
@@ -9,11 +13,241 @@ import type {
   NodeRelations,
   PairResult,
   SectionDetail,
+  Stamp,
 } from "./types.js";
 
 const btn =
   "focus-ring rounded-lg border border-line bg-surface px-3 py-1.5 text-[length:var(--text-body)] disabled:opacity-50";
 const link = "focus-ring cursor-pointer bg-transparent p-0 text-left text-accent-brand underline";
+
+/** `3 imports` when every relation is an import, otherwise `3 relations`. */
+export function relationLabel(count: number, channels: Record<string, number> = {}) {
+  const kinds = Object.keys(channels);
+  const onlyImports = kinds.length === 1 && kinds[0] === "import";
+  return `${count} ${onlyImports ? (count === 1 ? "import" : "imports") : count === 1 ? "relation" : "relations"}`;
+}
+
+/** One neighbour of the selected module or group, as the existing reads report it. */
+export type NeighborRow = {
+  key: string;
+  /** Real section/group id of the neighbour; empty for an aggregate of several modules. */
+  id: string;
+  label: string;
+  count: number;
+  text: string;
+  /** The row can open a directional connection (not an aggregate). */
+  linkable: boolean;
+  /** Section ids the neighbour stands for (for outlines and Reveal). */
+  sectionIds: string[];
+  inside?: string;
+};
+
+export type SelectionRelations = {
+  id: string;
+  kind: "module" | "file";
+  loading: boolean;
+  error?: string;
+  modules?: { uses: NeighborRow[]; usedBy: NeighborRow[] };
+  files?: { uses?: NodeRelations; usedBy?: NodeRelations };
+};
+
+/** Complete canonical neighbors, fetched only after node activation. */
+export function useSelectionRelations(
+  pid: string,
+  publication: Stamp | null,
+  selection: PainterSelection,
+  _parentScope: string | undefined,
+  enabled: boolean,
+): SelectionRelations | undefined {
+  const id = selection.kind === "section" || selection.kind === "node" ? selection.id : "";
+  const on = enabled && Boolean(publication) && Boolean(id);
+  const request = (direction: "uses" | "usedBy") =>
+    on && publication
+      ? {
+          action: "view" as const,
+          at: publication.id,
+          presentation: "dependencies" as const,
+          targetId: id,
+          direction,
+        }
+      : null;
+  const uses = useDependencyPages<PainterDependencyNeighbors>(pid, request("uses"));
+  const usedBy = useDependencyPages<PainterDependencyNeighbors>(pid, request("usedBy"));
+  return useMemo(() => {
+    if (!on) return undefined;
+    const rows = (data?: PainterDependencyNeighbors): NeighborRow[] =>
+      (data?.rows ?? []).map((row) => ({
+        key: row.neighborId,
+        id: row.neighborId,
+        label: row.label,
+        count: row.relationCount,
+        text: relationLabel(row.relationCount, row.channels),
+        linkable: true,
+        sectionIds: [row.neighborId],
+        inside: row.ancestry.length
+          ? `inside ${row.ancestry.map((part) => part.label).join(" / ")}`
+          : undefined,
+      }));
+    return {
+      id,
+      kind: selection.kind === "node" ? "file" : "module",
+      loading: uses.loading || usedBy.loading,
+      error: uses.error ?? usedBy.error,
+      modules:
+        uses.data && usedBy.data ? { uses: rows(uses.data), usedBy: rows(usedBy.data) } : undefined,
+    };
+  }, [
+    id,
+    on,
+    selection.kind,
+    uses.data,
+    uses.loading,
+    uses.error,
+    usedBy.data,
+    usedBy.loading,
+    usedBy.error,
+  ]);
+}
+
+/** Proposed dependencies from the draft (kept apart from the observed rows and counts; never drawn in the tree). */
+function ProposedRows({ direction, selfId }: { direction: "uses" | "usedBy"; selfId: string }) {
+  const { draft, labelOf, sections, files } = usePainter();
+  const title = direction === "uses" ? "Uses" : "Used by";
+  const rows = (draft.batch?.intents ?? []).flatMap((intent) => {
+    if (intent.kind !== "addArrow") return [];
+    const mine = direction === "uses" ? intent.fromId : intent.toId;
+    if (mine !== selfId && !sectionChain(mine, sections, files.byId).includes(selfId)) return [];
+    return [{ id: intent.id, other: direction === "uses" ? intent.toId : intent.fromId }];
+  });
+  if (!rows.length) return null;
+  return (
+    <ul aria-label={`Proposed ${title}`} className="m-0 list-none border-t border-line p-0 pt-1">
+      {rows.map((item) => (
+        <li
+          key={item.id}
+          data-testid="painter-proposed-row"
+          className="flex flex-wrap items-baseline gap-x-2 py-1"
+        >
+          <span className="font-medium">{labelOf(item.other)}</span>
+          <span className="rounded-sm border border-dashed border-accent-brand px-1 text-[12px]">
+            Proposed · Not sent
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Four neighbours per direction, then "Show all (N)": no list is cut off without its total. */
+function NeighborList({
+  direction,
+  rows,
+  loading,
+  selfId,
+}: {
+  direction: "uses" | "usedBy";
+  rows: NeighborRow[] | undefined;
+  loading: boolean;
+  selfId: string;
+}) {
+  const { nav, revealNode, labelOf } = usePainter();
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [selfId]);
+  const title = direction === "uses" ? "Uses" : "Used by";
+  const shown = rows ? (all ? rows : rows.slice(0, 4)) : [];
+  return (
+    <section
+      aria-label={title}
+      data-testid={`painter-${direction === "uses" ? "uses" : "used-by"}`}
+      className="grid gap-1 rounded-lg border border-line p-2"
+    >
+      <h3 className="m-0 font-medium">
+        {title}
+        {rows ? ` (${rows.length})` : ""}
+      </h3>
+      {!rows ? (
+        <p className="m-0 text-ink-muted">{loading ? "Loading…" : "Unavailable."}</p>
+      ) : rows.length === 0 ? (
+        <p className="m-0 text-ink-muted">None.</p>
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {shown.map((row) => (
+            <li
+              key={row.key}
+              data-testid="painter-dependency-row"
+              data-neighbor={row.id || undefined}
+              className="grid gap-0.5 border-b border-line py-1.5 last:border-b-0"
+            >
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-medium">{row.label}</span>
+                <span className="text-[12.5px] text-ink-muted">· {row.text}</span>
+                {row.inside && <span className="text-[12.5px] text-ink-muted">{row.inside}</span>}
+              </span>
+              {row.linkable && (
+                <span className="flex flex-wrap gap-3 text-[12.5px]">
+                  <button
+                    type="button"
+                    className={link}
+                    aria-label={`Details: ${
+                      direction === "uses"
+                        ? `${labelOf(selfId)} to ${row.label}`
+                        : `${row.label} to ${labelOf(selfId)}`
+                    }`}
+                    onClick={() =>
+                      nav.select(
+                        direction === "uses"
+                          ? { kind: "edge", from: selfId, to: row.id }
+                          : { kind: "edge", from: row.id, to: selfId },
+                      )
+                    }
+                  >
+                    Connection details
+                  </button>
+                  <button
+                    type="button"
+                    className={link}
+                    aria-label={`Reveal ${row.label} in tree`}
+                    onClick={() => void revealNode(row.id)}
+                  >
+                    Reveal in tree
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ProposedRows direction={direction} selfId={selfId} />
+      {rows && rows.length > 4 && !all && (
+        <button type="button" className={`${link} justify-self-start`} onClick={() => setAll(true)}>
+          Show all ({rows.length})
+        </button>
+      )}
+    </section>
+  );
+}
+
+const LEGEND = (
+  <p
+    data-testid="painter-relation-legend"
+    className="m-0 flex flex-wrap gap-x-3 text-[12.5px] text-ink-muted"
+  >
+    <span>
+      <span
+        aria-hidden="true"
+        className="inline-block h-2 w-2 rounded-sm border-2 border-blue-500"
+      />{" "}
+      Uses
+    </span>
+    <span>
+      <span
+        aria-hidden="true"
+        className="inline-block h-2 w-2 rounded-sm border-2 border-amber-600"
+      />{" "}
+      Used by
+    </span>
+  </p>
+);
 
 export function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="m-0 text-[length:var(--text-section)] font-semibold">{children}</h2>;
@@ -234,9 +468,13 @@ export function ConnectionDetails({ from, to }: { from: string; to: string }) {
     return known === id ? (query.data?.endpoints?.[id]?.label ?? id) : known;
   };
   const active = items.find((item) => item.id === picked) ?? items[0];
+  // Impact is a named action: nothing is requested until Linked tests is chosen.
+  const [testsOpen, setTestsOpen] = useState(false);
   const impact = usePainterQuery<ImpactResult>(
     pid,
-    publication && active ? { action: "impact", at: publication.id, relationId: active.id } : null,
+    publication && active && testsOpen
+      ? { action: "impact", at: publication.id, relationId: active.id }
+      : null,
   );
   if (evidenceId) return <EvidenceView evidenceId={evidenceId} onBack={() => setEvidenceId("")} />;
   return (
@@ -314,8 +552,11 @@ export function ConnectionDetails({ from, to }: { from: string; to: string }) {
                   <button
                     type="button"
                     className={link}
-                    aria-pressed={active?.id === item.id}
-                    onClick={() => setPicked(item.id)}
+                    aria-pressed={testsOpen && active?.id === item.id}
+                    onClick={() => {
+                      setPicked(item.id);
+                      setTestsOpen(true);
+                    }}
                   >
                     Linked tests
                   </button>
@@ -325,7 +566,7 @@ export function ConnectionDetails({ from, to }: { from: string; to: string }) {
           })}
         </ul>
       )}
-      {active && (
+      {active && testsOpen && (
         <section aria-label="Linked tests" className="grid gap-1 rounded-lg border border-line p-2">
           <h3 className="m-0 font-medium">Linked tests</h3>
           {impact.data ? (
@@ -379,122 +620,10 @@ export function ConnectionDetails({ from, to }: { from: string; to: string }) {
   );
 }
 
-const baseName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
-
-function RelationList({
-  direction,
-  result,
-  selfId,
-}: {
-  direction: "uses" | "usedBy";
-  result: NodeRelations | null | undefined;
-  selfId: string;
-}) {
-  const { labelOf, nav, openFile } = usePainter();
-  const title = direction === "uses" ? "Uses" : "Used by";
-  // One row per other file, however many symbols and calls connect the two.
-  const groups = new Map<
-    string,
-    {
-      key: string;
-      label: string;
-      fileId?: string;
-      kinds: Map<string, number>;
-      from: string;
-      to: string;
-      relations: number;
-    }
-  >();
-  for (const relation of result?.relations ?? []) {
-    const other = direction === "uses" ? relation.to : relation.from;
-    const info = result?.endpoints?.[other];
-    const key = info?.fileId ?? other;
-    const group = groups.get(key) ?? {
-      key,
-      label: info?.path ?? info?.label ?? labelOf(other),
-      fileId: info?.fileId,
-      kinds: new Map<string, number>(),
-      from: direction === "uses" ? selfId : (info?.fileId ?? relation.from),
-      to: direction === "uses" ? (info?.fileId ?? relation.to) : selfId,
-      relations: 0,
-    };
-    group.relations += 1;
-    // A single relation keeps its exact endpoints; several are shown as the file-to-file bundle.
-    if (group.relations === 1) {
-      group.from = relation.from;
-      group.to = relation.to;
-    } else {
-      group.from = direction === "uses" ? selfId : (info?.fileId ?? relation.from);
-      group.to = direction === "uses" ? (info?.fileId ?? relation.to) : selfId;
-    }
-    group.kinds.set(relation.kind, (group.kinds.get(relation.kind) ?? 0) + 1);
-    groups.set(key, group);
-  }
-  return (
-    <section
-      aria-label={direction === "uses" ? "Outgoing links" : "Incoming links"}
-      className="grid gap-1 rounded-lg border border-line p-2"
-    >
-      <h3 className="m-0 font-medium">
-        {title}
-        {result ? ` (${groups.size} ${groups.size === 1 ? "file" : "files"})` : ""}
-      </h3>
-      {!result ? (
-        <p className="m-0 text-ink-muted">Loading…</p>
-      ) : groups.size === 0 ? (
-        <p className="m-0 text-ink-muted">None.</p>
-      ) : (
-        <ul className="m-0 list-none p-0">
-          {[...groups.values()].map((group) => (
-            <li
-              key={group.key}
-              className="grid gap-0.5 border-b border-line py-1.5 last:border-b-0"
-            >
-              {group.fileId ? (
-                <button
-                  type="button"
-                  className={`${link} break-all font-mono text-[12.5px]`}
-                  onClick={() => openFile(group.fileId!)}
-                >
-                  {group.label}
-                </button>
-              ) : (
-                <span className="break-all font-mono text-[12.5px]">{group.label}</span>
-              )}
-              <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-muted">
-                {[...group.kinds].map(([kind, count]) => `${kind} ×${count}`).join(" · ")}
-                <button
-                  type="button"
-                  className={link}
-                  aria-label={`Details: ${
-                    direction === "uses"
-                      ? `${labelOf(selfId)} to ${baseName(group.label)}`
-                      : `${baseName(group.label)} to ${labelOf(selfId)}`
-                  }`}
-                  onClick={() => nav.select({ kind: "edge", from: group.from, to: group.to })}
-                >
-                  Details
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 export function FileDetails({ id }: { id: string }) {
   const ctx = usePainter();
   const { pid, publication, labelOf, pathOf, nav, caps, owner } = ctx;
-  const uses = usePainterQuery<NodeRelations>(
-    pid,
-    publication ? { action: "node", at: publication.id, nodeId: id, section: "uses" } : null,
-  );
-  const usedBy = usePainterQuery<NodeRelations>(
-    pid,
-    publication ? { action: "node", at: publication.id, nodeId: id, section: "usedBy" } : null,
-  );
+  const relations = ctx.relations?.id === id ? ctx.relations : undefined;
   const summary = usePainterQuery<{
     node: { evidence?: string[]; kind?: string; role?: string };
     gaps?: string[];
@@ -519,8 +648,20 @@ export function FileDetails({ id }: { id: string }) {
           {gap}
         </p>
       ))}
-      <RelationList direction="uses" result={uses.data} selfId={id} />
-      <RelationList direction="usedBy" result={usedBy.data} selfId={id} />
+      {LEGEND}
+      {relations?.error && <p role="alert">{relations.error}</p>}
+      <NeighborList
+        direction="uses"
+        rows={relations?.modules?.uses}
+        loading={relations?.loading ?? true}
+        selfId={id}
+      />
+      <NeighborList
+        direction="usedBy"
+        rows={relations?.modules?.usedBy}
+        loading={relations?.loading ?? true}
+        selfId={id}
+      />
       {evidence.length > 0 && (
         <section aria-label="Evidence" className="grid gap-1 rounded-lg border border-line p-2">
           <h3 className="m-0 font-medium">Evidence</h3>
@@ -549,7 +690,7 @@ export function FileDetails({ id }: { id: string }) {
           disabled={!caps.edit}
           onClick={() => ctx.editor.open({ kind: "connect", fromId: id })}
         >
-          Connect
+          Connect from selection
         </button>
         <button
           type="button"
@@ -557,7 +698,21 @@ export function FileDetails({ id }: { id: string }) {
           disabled={!caps.edit}
           onClick={() => ctx.editor.open({ kind: "moveFile", fileId: id })}
         >
-          Move file
+          Move to…
+        </button>
+        <button
+          type="button"
+          className={btn}
+          disabled={!caps.edit}
+          onClick={() =>
+            ctx.editor.open({
+              kind: "moveFile",
+              fileId: id,
+              destinationId: ctx.files.byId.get(id)?.sectionId ?? undefined,
+            })
+          }
+        >
+          Rename
         </button>
         <button
           type="button"
@@ -611,7 +766,7 @@ export function FileDetails({ id }: { id: string }) {
 
 export function ModuleDetails({ id }: { id: string }) {
   const ctx = usePainter();
-  const { pid, publication, nav, caps, projection, labelOf } = ctx;
+  const { pid, publication, nav, caps, labelOf } = ctx;
   const query = usePainterQuery<SectionDetail>(
     pid,
     publication ? { action: "section", at: publication.id, sectionId: id } : null,
@@ -620,39 +775,9 @@ export function ModuleDetails({ id }: { id: string }) {
   const [name, setName] = useState("");
   const currentLabel = labelOf(id);
   useEffect(() => setName(currentLabel), [currentLabel]);
-  const used = (projection?.bundles ?? []).filter((bundle) => bundle.fromId === id);
-  const usedBy = (projection?.bundles ?? []).filter((bundle) => bundle.toId === id);
+  const relations = ctx.relations?.id === id ? ctx.relations : undefined;
   const automatic = section?.automatic === true || !ctx.sections.some((item) => item.id === id);
-  const arrows = (
-    title: string,
-    list: typeof used,
-    other: (b: (typeof used)[number]) => string,
-  ) => (
-    <section aria-label={title} className="grid gap-1 rounded-lg border border-line p-2">
-      <h3 className="m-0 font-medium">
-        {title} ({list.length})
-      </h3>
-      {list.length === 0 ? (
-        <p className="m-0 text-ink-muted">None at this level.</p>
-      ) : (
-        <ul className="m-0 list-none p-0">
-          {list.map((bundle) => (
-            <li key={bundle.id} className="flex flex-wrap items-center gap-2 py-0.5">
-              <span>{labelOf(other(bundle))}</span>
-              <button
-                type="button"
-                className={link}
-                aria-label={`Details: ${labelOf(bundle.fromId)} to ${labelOf(bundle.toId)}`}
-                onClick={() => nav.select({ kind: "edge", from: bundle.fromId, to: bundle.toId })}
-              >
-                {bundle.relationCount} {bundle.relationCount === 1 ? "import" : "imports"} · Details
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
+  const isRoot = id === ctx.tree.rootId;
   return (
     <section aria-label="Module details" className="grid gap-3">
       <Heading>{labelOf(id)}</Heading>
@@ -663,10 +788,12 @@ export function ModuleDetails({ id }: { id: string }) {
       )}
       {section && (
         <>
-          <p className="m-0">{section.purpose || "No purpose recorded."}</p>
-          <p className="m-0 text-ink-muted">
-            {section.fileCount} {section.fileCount === 1 ? "file" : "files"} in this module and its
-            children
+          <p data-testid="painter-details-purpose" className="m-0">
+            {automatic ? "Automatic group" : section.purpose || "No purpose recorded."}
+          </p>
+          <p data-testid="painter-details-files" className="m-0 text-ink-muted">
+            {section.fileCount} {section.fileCount === 1 ? "file" : "files"} in this{" "}
+            {automatic ? "group" : "module"} and its children
             {automatic ? " · Automatic group, not a code feature" : ""}
           </p>
           {query.data && query.data.ancestors.length > 0 && (
@@ -676,11 +803,32 @@ export function ModuleDetails({ id }: { id: string }) {
           )}
         </>
       )}
-      {arrows("Uses", used, (b) => b.toId)}
-      {arrows("Used by", usedBy, (b) => b.fromId)}
+      <ModuleTaskText id={id} />
+      {!isRoot && (
+        <>
+          {LEGEND}
+          {relations?.error && (
+            <p role="alert" className="m-0 text-failed">
+              {relations.error}
+            </p>
+          )}
+          <NeighborList
+            direction="uses"
+            rows={relations?.modules?.uses}
+            loading={relations?.loading ?? true}
+            selfId={id}
+          />
+          <NeighborList
+            direction="usedBy"
+            rows={relations?.modules?.usedBy}
+            loading={relations?.loading ?? true}
+            selfId={id}
+          />
+        </>
+      )}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={() => nav.openScope(id)}>
-          Open module
+          Focus tree here
         </button>
         <button
           type="button"
@@ -705,12 +853,13 @@ export function ModuleDetails({ id }: { id: string }) {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                ["Connect from here", { kind: "connect", fromId: id }],
+                ["Connect from selection", { kind: "connect", fromId: id }],
+                ["Add child", { kind: "addModule", parentId: id }],
                 ["Rename code", { kind: "renameCode", sectionId: id }],
                 ["Split", { kind: "split", sectionId: id }],
                 ["Merge", { kind: "merge", sectionId: id }],
-                ["Add module inside", { kind: "addModule", parentId: id }],
                 ["Delete code", { kind: "deleteCode", sectionId: id }],
+                ["Move to…", { kind: "moveModule", sectionId: id }],
               ] as const
             ).map(([label, form]) => (
               <button
@@ -728,6 +877,15 @@ export function ModuleDetails({ id }: { id: string }) {
             <p className="m-0 text-ink-muted">Draft edits need the painter:edit permission.</p>
           )}
         </section>
+      )}
+      {automatic && (
+        <p className="m-0 text-ink-muted">
+          Automatic groups only keep the tree readable. They cannot be renamed, moved or used as
+          code destinations.{" "}
+          <button type="button" className={link} onClick={() => nav.openContents(id)}>
+            Open contents list
+          </button>
+        </p>
       )}
       {!automatic && (
         <form
@@ -775,5 +933,18 @@ export function ModuleDetails({ id }: { id: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** Task text for the selected node: only here, never on the idle tree. */
+function ModuleTaskText({ id }: { id: string }) {
+  const { tree, statusFor } = usePainter();
+  const entry = tree.entryOf(id);
+  const status = statusFor(id);
+  if (!entry && status.state === "none") return null;
+  return (
+    <p data-testid="painter-details-tasks" className="m-0 text-ink-muted">
+      {status.state === "unavailable" ? "Tasks unavailable" : status.label}
+    </p>
   );
 }

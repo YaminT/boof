@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { painterEnabled } from "../lib/painter-capability.js";
 import { api, type TaskView } from "../api.js";
 import type { Route } from "../lib/route.js";
@@ -15,65 +23,79 @@ import {
   type PainterCtx,
   type PainterSection,
 } from "./panel-context.js";
-import { computeOverlay } from "./draft-overlay.js";
+import { computeTreeOverlay, sectionChain } from "./draft-overlay.js";
+import type { Related } from "./ModuleCard.js";
+import { PainterDependencies } from "./PainterDependencies.js";
+import { TreeList } from "./PainterList.js";
+import { useSelectionRelations } from "./PainterDetails.js";
 import { summaryStatus } from "./status.js";
+import { usePainterTree } from "./usePainterTree.js";
 import { usePainterDraft } from "./usePainterDraft.js";
-import type {
-  FileItem,
-  ModuleBoundary,
-  ModuleViewResult,
-  OwnerEdit,
-  Page,
-  ReattachUndo,
-  Stamp,
-  StatusResult,
-} from "./types.js";
+import type { FileItem, OwnerEdit, Page, ReattachUndo, Stamp, StatusResult } from "./types.js";
 import { usePainterNavigation } from "./usePainterNavigation.js";
-import { usePainterQuery } from "./usePainterQuery.js";
 
 type PainterRoute = Extract<Route, { name: "painter" }>;
 
 const titleCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
-/** Every file of the publication (bounded to 2,000), for labels, Browse and pickers. */
-function useFileIndex(pid: string, publication: Stamp | null) {
-  const [state, setState] = useState<{ key: string; items: FileItem[]; loading: boolean }>({
+/** Complete paged file inventory for labels and reviewed authoring paths. */
+function useFileIndex(pid: string, publication: Stamp | null, revision: number) {
+  const [state, setState] = useState<{
+    key: string;
+    items: FileItem[];
+    loading: boolean;
+    error?: string;
+  }>({
     key: "",
     items: [],
     loading: false,
   });
-  const key = publication ? `${pid}:${publication.id}` : "";
+  const key = publication ? `${pid}:${publication.id}:${revision}` : "";
   useEffect(() => {
     if (!publication) return;
-    let active = true;
-    setState((current) => ({ ...current, key, loading: true }));
+    const controller = new AbortController();
+    setState({ key, items: [], loading: true });
     void (async () => {
       const items: FileItem[] = [];
       let cursor: string | undefined;
       try {
-        for (let pages = 0; pages < 10; pages++) {
-          const response = await api.runPainter<Page<FileItem>>(pid, {
-            action: "files",
-            at: publication.id,
-            pageSize: 200,
-            ...(cursor ? { cursor } : {}),
-          });
+        do {
+          const response = await api.runPainter<Page<FileItem>>(
+            pid,
+            {
+              action: "files",
+              at: publication.id,
+              pageSize: 200,
+              ...(cursor ? { cursor } : {}),
+            },
+            controller.signal,
+          );
           items.push(...response.result.items);
           cursor = response.result.nextCursor;
-          if (!cursor) break;
-        }
-      } catch {
-        /* labels fall back to ids */
+        } while (cursor);
+        if (!controller.signal.aborted) setState({ key, items, loading: false });
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setState({
+            key,
+            items: [],
+            loading: false,
+            error: error instanceof Error ? error.message : "File inventory unavailable",
+          });
       }
-      if (active) setState({ key, items, loading: false });
     })();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [pid, publication, key]);
   return useMemo(() => {
     const items = state.key === key ? state.items : [];
-    return { items, byId: new Map(items.map((item) => [item.id, item])), loading: state.loading };
+    return {
+      items,
+      byId: new Map(items.map((item) => [item.id, item])),
+      loading: Boolean(key && (state.key !== key || state.loading)),
+      error: state.key === key ? state.error : undefined,
+    };
   }, [key, state]);
 }
 
@@ -105,9 +127,6 @@ export function PainterPage({
   const [promptText, setPromptText] = useState("");
   const [promptBusy, setPromptBusy] = useState(false);
   const [promptMessage, setPromptMessage] = useState("");
-  const [densityChoice, setDensityChoice] = useState<
-    Record<string, "all" | "strongest" | "selected">
-  >({});
   const [panelWidth, setPanelWidth] = useState(360);
   const [coverageWarn, setCoverageWarn] = useState(false);
   const [known, setKnown] = useState<Map<string, string>>(new Map());
@@ -344,61 +363,46 @@ export function PainterPage({
   // The current canvas.
   const scope = nav.scope;
   const selection = nav.selection;
-  const selectedIds = useMemo(() => {
-    const ids: string[] = [...promptTargets];
-    if (selection.kind === "section" || selection.kind === "node" || selection.kind === "impact")
-      ids.push(selection.id);
-    if (selection.kind === "edge") ids.push(selection.from, selection.to);
-    if (selection.kind === "pair") ids.push(selection.a, selection.b);
-    return ids;
-  }, [promptTargets, selection]);
-  const requestedDensity = densityChoice[scope];
+  // The explicitly selected node: a section/group or file, or the displayed root while its
+  // project/module Details is open. Nothing is selected on a plain visit.
+  const selectedNodeId =
+    selection.kind === "section" || selection.kind === "node"
+      ? selection.id
+      : selection.kind === "overview" && nav.tab === "details"
+        ? scope
+        : undefined;
+  const editIds = useMemo(() => new Set(promptTargets), [promptTargets]);
   const [viewVersion, setViewVersion] = useState(0);
-  const view = usePainterQuery<ModuleViewResult>(
-    pid,
-    publication
-      ? {
-          action: "view",
-          at: publication.id,
-          scope,
-          ...(requestedDensity ? { density: requestedDensity } : {}),
-          ...(requestedDensity === "selected" && selectedIds.length ? { selectedIds } : {}),
-        }
-      : null,
-    viewVersion,
-  );
-  const [shown, setShown] = useState<ModuleViewResult["projection"] | undefined>();
-  useEffect(() => {
-    if (view.data?.projection) setShown(view.data.projection);
-  }, [view.data]);
-  useEffect(() => {
-    if (!publication) setShown(undefined);
-  }, [publication]);
-  const projection = shown && shown.scope === scope ? shown : undefined;
+  const rootLabel =
+    scope === "overview"
+      ? projectName
+      : (sections.find((section) => section.id === scope)?.label ?? known.get(scope) ?? scope);
+  const tree = usePainterTree({ pid, publication, rootId: scope, rootLabel, version: viewVersion });
+  const projection = tree.result?.projection;
   // The server may seed or change modules while answering a view (for example General after a
   // removal); take its newer owner revision so Details and the pickers see the same modules.
-  const viewOwnerRevision = view.data?.ownerRevision;
+  const viewOwnerRevision = tree.result?.ownerRevision;
   useEffect(() => {
     if (viewOwnerRevision !== undefined && viewOwnerRevision > revision.current)
       void reloadStatus();
   }, [reloadStatus, viewOwnerRevision]);
-  const moduleDeclaration = view.data?.moduleDeclaration;
+  const moduleDeclaration = tree.result?.moduleDeclaration;
   useEffect(() => {
     if (moduleDeclaration?.status === "invalid") setCoverageWarn(true);
   }, [moduleDeclaration]);
 
   useEffect(() => {
-    if (!projection) return;
     setKnown((previous) => {
       const next = new Map(previous);
-      for (const card of projection.cards) next.set(card.id, card.label);
-      for (const boundary of projection.boundaries) next.set(boundary.id, boundary.label);
-      for (const crumb of projection.ancestors) next.set(crumb.id, crumb.label);
+      for (const card of tree.allCards()) next.set(card.id, card.label);
+      for (const crumb of projection?.ancestors ?? []) next.set(crumb.id, crumb.label);
       return next;
     });
-  }, [projection]);
+    // `tree.version` changes whenever another scope has been read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projection, tree.version]);
 
-  const files = useFileIndex(pid, publication);
+  const files = useFileIndex(pid, publication, revision.current);
   const draft = usePainterDraft(pid, publication, caps.edit, () => {
     refreshTasks();
     setViewVersion((value) => value + 1);
@@ -406,9 +410,13 @@ export function PainterPage({
   const [form, setForm] = useState<EditorForm | null>(null);
   const formDirty = useRef(false);
   const escapeArmed = useRef(false);
+  const openScopes = useMemo(
+    () => [scope, ...tree.nodes.filter((n) => n.expanded).map((n) => n.id)],
+    [scope, tree.nodes],
+  );
   const overlay = useMemo(
-    () => computeOverlay(draft.batch, projection, sections, files.items),
-    [draft.batch, files.items, projection, sections],
+    () => computeTreeOverlay(draft.batch, openScopes, sections, files.items),
+    [draft.batch, files.items, openScopes, sections],
   );
   const labelOf = useCallback(
     (id: string) => {
@@ -430,24 +438,27 @@ export function PainterPage({
     () => tasks.filter((task) => task.frontmatter.labels?.includes("painter")),
     [tasks],
   );
-  // Badges come from the server's per-card summary (durable associations, de-duplicated ids).
+  // Status comes from the server's per-card summary (durable associations, de-duplicated ids).
   const statusFor = useCallback(
-    (id: string) => summaryStatus(projection?.cards.find((card) => card.id === id)?.taskSummary),
-    [projection],
+    (id: string) => summaryStatus(tree.entryOf(id)?.card.taskSummary),
+    // `tree.nodes` changes whenever a card refresh brings new task summaries.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tree.nodes, tree.version],
   );
   const taskIdsFor = useCallback(
     (ids: readonly string[]) => {
       const out = new Set<string>();
       for (const id of ids) {
         const summary =
-          projection?.cards.find((card) => card.id === id)?.taskSummary ??
+          tree.entryOf(id)?.card.taskSummary ??
           projection?.bundles.find((bundle) => bundle.id === id)?.taskSummary;
         if (summary && summary.state !== "unavailable")
           for (const taskId of summary.taskIds) out.add(taskId);
       }
       return out;
     },
-    [projection],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projection, tree.nodes, tree.version],
   );
   // Live status: when a task changes state, ask for the view again. The cards update in place;
   // positions and the camera are untouched.
@@ -623,11 +634,61 @@ export function PainterPage({
     }
   };
 
+  // Uses / Used by of the selected node, requested only after it was activated.
+  const selectedParent = selectedNodeId
+    ? tree.nodes.find((node) => node.id === selectedNodeId)?.parentId
+    : undefined;
+  const relations = useSelectionRelations(
+    pid,
+    publication,
+    selection,
+    selectedParent ?? undefined,
+    nav.tab === "details",
+  );
+  const visibleIds = useMemo(() => new Set(tree.nodes.map((node) => node.id)), [tree.nodes]);
+  /** Soft outlines for neighbours while Details is open; hidden descendants roll up to the nearest visible ancestor. */
+  const related = useMemo(() => {
+    const out = new Map<string, Related>();
+    if (!relations || nav.tab !== "details" || !selectedNodeId) return out;
+    const add = (id: string, direction: "uses" | "usedBy", soft: boolean) => {
+      const previous = out.get(id);
+      out.set(id, {
+        direction: previous && previous.direction !== direction ? "both" : direction,
+        soft: previous ? previous.soft && soft : soft,
+      });
+    };
+    const place = (endpoint: string, direction: "uses" | "usedBy") => {
+      if (visibleIds.has(endpoint)) {
+        if (endpoint !== selectedNodeId) add(endpoint, direction, false);
+        return;
+      }
+      for (const candidate of sectionChain(endpoint, sections, files.byId))
+        if (visibleIds.has(candidate)) {
+          if (candidate !== selectedNodeId) add(candidate, direction, true);
+          return;
+        }
+    };
+    for (const direction of ["uses", "usedBy"] as const) {
+      for (const row of relations.modules?.[direction] ?? [])
+        for (const id of row.sectionIds) place(id, direction);
+      const result = relations.files?.[direction];
+      for (const relation of result?.relations ?? []) {
+        const other = direction === "uses" ? relation.to : relation.from;
+        place(result?.endpoints?.[other]?.fileId ?? other, direction);
+      }
+    }
+    return out;
+  }, [files.byId, nav.tab, relations, sections, selectedNodeId, visibleIds]);
+
   const ctx: PainterCtx = {
     pid,
     nav,
     publication,
     projection,
+    tree,
+    relations,
+    statusFor,
+    revealNode,
     sections,
     labelOf,
     pathOf,
@@ -701,59 +762,150 @@ export function PainterPage({
     (crumb) => crumb.id !== "overview",
   );
 
-  const actions = useMemo(
-    () => ({
-      open: (id: string, event: MouseEvent) => {
-        const card = projection?.cards.find((item) => item.id === id);
-        if (!card) return;
-        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+  const kindOf = useCallback(
+    (id: string) => (id === scope ? "root" : (tree.entryOf(id)?.kind ?? "module")),
+    [scope, tree],
+  );
+  /** The one click rule: the body selects a node and opens Details; Ctrl/Cmd toggles edit targets. */
+  const onSelect = useCallback(
+    (id: string, event: MouseEvent | KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) {
+        if (id !== scope)
           setPromptTargets((current) =>
             current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
           );
-          nav.openPanel("prompt");
-          return;
-        }
-        if (card.kind === "file") nav.select({ kind: "node", id });
-        else nav.openScope(id);
-      },
-      details: (id: string) => nav.select({ kind: "section", id }),
-      tasks: (id: string) =>
-        nav.select(
-          projection?.cards.find((card) => card.id === id)?.kind === "file"
-            ? { kind: "node", id }
-            : { kind: "section", id },
-          "tasks",
-        ),
-    }),
-    [nav, projection],
-  );
-  const openBoundary = useCallback(
-    (boundary: ModuleBoundary) => {
-      if (boundary.kind === "more" || boundary.sectionIds.length !== 1)
-        nav.openPanel("browse", "connections");
-      else nav.openScope(boundary.sectionIds[0]!);
+        nav.openPanel("prompt");
+        return;
+      }
+      if (id === "overview") nav.select({ kind: "overview" });
+      else if (kindOf(id) === "file") nav.select({ kind: "node", id });
+      else nav.select({ kind: "section", id });
     },
-    [nav],
+    [kindOf, nav, scope],
   );
-  const openBundle = useCallback(
-    (_id: string, from: string, to: string) => nav.select({ kind: "edge", from, to }),
-    [nav],
+  const onToggleEdit = useCallback(
+    (id: string) =>
+      setPromptTargets((current) =>
+        current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+      ),
+    [],
+  );
+  const onSelectionHidden = useCallback(
+    (parentId: string) =>
+      nav.selectQuietly(
+        parentId === scope ? { kind: "overview" } : { kind: "section", id: parentId },
+      ),
+    [nav, scope],
   );
 
-  // Focus: the new canvas heading on drill-down, the originating card on return.
+  /** Reveal in tree: open the ancestry from the displayed root; focus the smallest branch if the limits forbid it. */
+  async function revealNode(id: string) {
+    const chain = sectionChain(id, sections, files.byId).reverse();
+    const isFile = files.byId.has(id);
+    const path = isFile ? [...chain, id] : chain;
+    const below = path.indexOf(scope);
+    const relative = below >= 0 ? path.slice(below + 1) : path;
+    const select = () => nav.select(isFile ? { kind: "node", id } : { kind: "section", id });
+    if (below < 0 && scope !== "overview") {
+      // Outside the displayed root: widen to the project, then reveal there.
+      nav.openScope("overview", {
+        selection: isFile ? { kind: "node", id } : { kind: "section", id },
+      });
+      return;
+    }
+    const result = await tree.reveal(relative.slice(0, -1).length ? relative : relative);
+    if (result.ok) {
+      select();
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(id)}"]`)
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      );
+      return;
+    }
+    // Smallest sufficient containing branch: the target's own parent.
+    const parent = (isFile ? chain.at(-1) : chain.at(-2)) ?? "overview";
+    nav.openScope(parent, { selection: isFile ? { kind: "node", id } : { kind: "section", id } });
+  }
+
+  const dropVerdict = useCallback(
+    (dragId: string, targetId: string): "valid" | "invalid" => {
+      const dragged = kindOf(dragId);
+      const target = kindOf(targetId);
+      if (dragId === targetId) return "invalid";
+      // A drop target is a real module (or the displayed root when it is a module): never a file,
+      // an automatic group or the item's current parent.
+      if (
+        target !== "module" &&
+        !(
+          target === "root" &&
+          (scope === "overview" || sections.some((section) => section.id === scope))
+        )
+      )
+        return "invalid";
+      if (dragged === "file" && targetId === "overview") return "invalid";
+      const node = tree.nodes.find((n) => n.id === dragId);
+      if (node?.parentId === targetId) return "invalid";
+      if (dragged === "file") return "valid";
+      if (dragged === "module") {
+        // Self and descendants are never destinations.
+        for (let walk = tree.nodes.find((n) => n.id === targetId)?.parentId; walk;) {
+          if (walk === dragId) return "invalid";
+          walk = tree.nodes.find((n) => n.id === walk)?.parentId;
+        }
+        return "valid";
+      }
+      return "invalid";
+    },
+    [kindOf, scope, sections, tree.nodes],
+  );
+  const onMoveProposal = useCallback(
+    (dragId: string, targetId: string) => {
+      const dragged = kindOf(dragId);
+      if (dragged === "file") {
+        formDirty.current = false;
+        setForm({ kind: "moveFile", fileId: dragId, destinationId: targetId });
+        nav.openPanel("tools");
+      } else {
+        formDirty.current = false;
+        setForm({
+          kind: "moveModule",
+          sectionId: dragId,
+          destinationId: targetId === "overview" ? null : targetId,
+        });
+        nav.openPanel("tools");
+      }
+    },
+    [kindOf, nav],
+  );
+
+  // Closing the panel returns focus to the node that opened it.
+  const hadPanel = useRef(false);
   useEffect(() => {
-    if (!projection) return;
+    const open = Boolean(nav.tab);
+    if (hadPanel.current && !open && selectedNodeId)
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(selectedNodeId)}"]`)
+          ?.focus({ preventScroll: true }),
+      );
+    hadPanel.current = open;
+  }, [nav.tab, selectedNodeId]);
+
+  // Focus: the new canvas heading when the displayed root changes.
+  useEffect(() => {
+    if (!tree.ready) return;
     const previous = lastScope.current;
     lastScope.current = scope;
     if (previous === scope) return;
     const frame = requestAnimationFrame(() => {
       const origin = document.querySelector<HTMLElement>(
-        `[data-card-id="${CSS.escape(previous)}"] [data-testid="painter-card-open"]`,
+        `[data-tree-id="${CSS.escape(previous)}"]`,
       );
       (origin ?? headingRef.current)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [projection, scope]);
+  }, [scope, tree.ready]);
 
   const onEscape = () => {
     if (form) {
@@ -779,11 +931,7 @@ export function PainterPage({
     return false;
   };
 
-  const density =
-    projection?.density === "strongest" || projection?.density === "selected"
-      ? projection.density
-      : "all";
-  const stale = Boolean(view.error);
+  const stale = Boolean(tree.error);
   return (
     <PainterContext.Provider value={ctx}>
       <div
@@ -792,35 +940,55 @@ export function PainterPage({
       >
         <PainterWorkspace
           pid={pid}
-          scope={scope}
+          rootId={scope}
           projectName={projectName}
           ancestors={ancestors}
-          projection={projection}
-          loading={view.loading || !ready}
+          tree={tree}
+          loading={tree.loading || !ready}
           phase={
             !ready
               ? "reading"
               : busy && publication === null
                 ? "painting"
-                : publication !== null && view.loading && !projection
+                : publication !== null && tree.loading && !tree.ready
                   ? "reading"
                   : null
           }
-          error={view.error && !projection ? view.error : undefined}
+          error={tree.error && !tree.ready ? tree.error : undefined}
           hasPublication={publication !== null}
-          selectedIds={selectedIds}
+          selectedId={selectedNodeId}
+          editIds={editIds}
+          related={related}
           statusFor={statusFor}
-          overlay={overlay}
+          ghosts={overlay.ghosts}
+          marks={overlay.marks}
           openDraft={() => {
             setForm({ kind: "review" });
             nav.openPanel("tools");
           }}
           tray={<DraftTray />}
-          actions={actions}
-          openBoundary={openBoundary}
-          openBundle={openBundle}
-          density={density}
-          onDensity={(next) => setDensityChoice((current) => ({ ...current, [scope]: next }))}
+          onSelect={onSelect}
+          onClear={() => nav.clear()}
+          onSelectionHidden={onSelectionHidden}
+          onFocusTree={(id) => nav.openScope(id)}
+          onOpenContents={(id) => nav.openContents(id)}
+          canDrag={caps.edit}
+          dropVerdict={dropVerdict}
+          onMoveProposal={onMoveProposal}
+          alternate={
+            nav.view === "list" ? (
+              <TreeList
+                selectedId={selectedNodeId}
+                editIds={editIds}
+                related={related}
+                onSelect={onSelect}
+                onToggleEdit={onToggleEdit}
+                onToggle={(id) => void tree.toggle(id)}
+              />
+            ) : nav.view === "dependencies" ? (
+              <PainterDependencies />
+            ) : undefined
+          }
           header={
             <>
               <ProjectPageSwitcher pid={pid} current="painter" />
@@ -840,9 +1008,6 @@ export function PainterPage({
           footer={
             <PainterFooter
               publication={publication}
-              projection={projection}
-              density={density}
-              onDensity={(next) => setDensityChoice((current) => ({ ...current, [scope]: next }))}
               nav={nav}
               status={busy ? "Painting the map…" : status}
               coverageWarn={coverageWarn}
@@ -852,8 +1017,6 @@ export function PainterPage({
           panel={<PainterPanel width={panelWidth} onWidth={setPanelWidth} />}
           panelOpen={Boolean(nav.tab)}
           panelTab={nav.tab ?? undefined}
-          panelWidth={panelWidth}
-          onPanelWidth={setPanelWidth}
           onEscape={onEscape}
           onPaint={caps.refresh ? () => void paint() : undefined}
           paintBusy={busy}

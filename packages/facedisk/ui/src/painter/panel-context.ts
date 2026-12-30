@@ -3,6 +3,8 @@ import type { TaskView } from "../api.js";
 import type { PainterNavigation } from "./usePainterNavigation.js";
 import type { ModuleProjection, OwnerEdit, Stamp, FileItem } from "./types.js";
 import type { PainterDraft } from "./usePainterDraft.js";
+import type { PainterTree } from "./usePainterTree.js";
+import type { SelectionRelations } from "./PainterDetails.js";
 
 /** A code-change form open in the right panel, or the draft review. */
 export type EditorForm =
@@ -10,7 +12,8 @@ export type EditorForm =
   | { kind: "renameCode"; sectionId?: string }
   | { kind: "split"; sectionId?: string }
   | { kind: "merge"; sectionId?: string }
-  | { kind: "moveFile"; fileId?: string }
+  | { kind: "moveModule"; sectionId?: string; destinationId?: string | null }
+  | { kind: "moveFile"; fileId?: string; destinationId?: string }
   | { kind: "connect"; fromId?: string; toId?: string; sourceFileId?: string }
   | { kind: "deleteArrow"; fromId: string; toId: string }
   | { kind: "deleteCode"; sectionId?: string; fileId?: string }
@@ -30,11 +33,19 @@ export type PainterCtx = {
   pid: string;
   nav: PainterNavigation;
   publication: Stamp | null;
+  /** The displayed root's own view (breadcrumbs, labels); the tree holds every other scope. */
   projection?: ModuleProjection;
+  tree: PainterTree;
+  /** Uses / Used by of the selected node; loaded only after it was activated. */
+  relations?: SelectionRelations;
+  /** Task status text for a node (Details only). */
+  statusFor(id: string): { label: string; state: string };
+  /** Reveal a node in the tree (expand its ancestry); focuses the smallest branch when needed. */
+  revealNode(id: string): Promise<void>;
   sections: PainterSection[];
   labelOf(id: string): string;
   pathOf(id: string): string;
-  files: { items: FileItem[]; byId: Map<string, FileItem>; loading: boolean };
+  files: { items: FileItem[]; byId: Map<string, FileItem>; loading: boolean; error?: string };
   caps: { edit: boolean; refresh: boolean; prompt: boolean };
   tasks: TaskView[];
   painterTasks: TaskView[];

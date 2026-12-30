@@ -9,7 +9,11 @@ import {
   type PainterTaskPort,
 } from "./draft-actions.js";
 import {
+  buildDependencyMatrix,
+  buildDependencyNeighbors,
   buildModuleProjection,
+  DEPENDENCY_MATRIX_PAGE,
+  DEPENDENCY_NEIGHBOR_PAGE,
   moduleFiles,
   moduleFilePath,
   moduleAncestors,
@@ -226,6 +230,13 @@ export type PainterRunRequest =
       mode?: "systems" | "packages" | "files";
       servicesOnly?: boolean;
       cursor?: string;
+      /** false skips bundle and boundary construction for structural reads. */
+      includeRelationships?: boolean;
+      /** "dependencies" selects exactly one of the matrix or selected-neighbour shapes. */
+      presentation?: "dependencies";
+      axisIds?: string[];
+      targetId?: string;
+      direction?: "uses" | "usedBy";
     }
   | { action: "section"; at: string; sectionId: string }
   | {
@@ -443,7 +454,7 @@ function modulePage<T>(items: T[], identity: unknown, cursor?: string, pageSize 
       throw new Error("module cursor does not match publication, owner revision or filters");
     offset = decoded.offset!;
   }
-  const limit = Math.max(1, Math.min(200, pageSize)),
+  const limit = Math.max(1, Math.min(DEPENDENCY_MATRIX_PAGE, pageSize)),
     page = items.slice(offset, offset + limit),
     next = offset + page.length;
   return {
@@ -1210,7 +1221,98 @@ export class PainterService {
               .map((n) => n.id),
             assignmentConflicts: state.assignmentConflicts ?? [],
           };
+        if (request.action === "view" && request.presentation === "dependencies") {
+          if (
+            request.inside ||
+            request.mode ||
+            request.servicesOnly ||
+            request.density ||
+            request.selectedIds ||
+            request.includeRelationships !== undefined
+          )
+            throw new Error("dependency view cannot mix module or technical view options");
+          const matrixShape = request.axisIds !== undefined || request.scope !== undefined;
+          const neighborShape = request.targetId !== undefined || request.direction !== undefined;
+          if (matrixShape === neighborShape)
+            throw new Error("dependency view needs exactly one of axisIds or targetId");
+          if (matrixShape) {
+            if (request.scope === undefined || request.axisIds === undefined)
+              throw new Error("dependency matrix needs scope and axisIds");
+            const matrix = buildDependencyMatrix(graph, ownership, {
+              scope: request.scope,
+              axisIds: request.axisIds,
+            });
+            const page = modulePage(
+              matrix.rows,
+              {
+                at: stamp.id,
+                revision: state.revision,
+                action: "view",
+                presentation: "dependencies",
+                scope: matrix.scope,
+                axisIds: request.axisIds,
+                digest: matrix.digest,
+              },
+              request.cursor,
+              DEPENDENCY_MATRIX_PAGE,
+            );
+            return {
+              action: "view",
+              ...common,
+              presentation: "dependencies",
+              query: "matrix",
+              scope: matrix.scope,
+              digest: matrix.digest,
+              axes: matrix.axes,
+              totalPairs: matrix.totalPairs,
+              totalRelations: matrix.totalRelations,
+              pageSize: DEPENDENCY_MATRIX_PAGE,
+              rows: page.items,
+              ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+            };
+          }
+          if (request.targetId === undefined || request.direction === undefined)
+            throw new Error("dependency neighbours need targetId and direction");
+          const neighbors = buildDependencyNeighbors(graph, ownership, {
+            targetId: request.targetId,
+            direction: request.direction,
+          });
+          const page = modulePage(
+            neighbors.rows,
+            {
+              at: stamp.id,
+              revision: state.revision,
+              action: "view",
+              presentation: "dependencies",
+              targetId: neighbors.targetId,
+              direction: neighbors.direction,
+              digest: neighbors.digest,
+            },
+            request.cursor,
+            DEPENDENCY_NEIGHBOR_PAGE,
+          );
+          return {
+            action: "view",
+            ...common,
+            presentation: "dependencies",
+            query: "neighbors",
+            targetId: neighbors.targetId,
+            direction: neighbors.direction,
+            digest: neighbors.digest,
+            totalNeighbors: neighbors.totalNeighbors,
+            totalRelations: neighbors.totalRelations,
+            pageSize: DEPENDENCY_NEIGHBOR_PAGE,
+            rows: page.items,
+            ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+          };
+        }
         if (request.action === "view") {
+          if (
+            request.axisIds !== undefined ||
+            request.targetId !== undefined ||
+            request.direction !== undefined
+          )
+            throw new Error("axisIds, targetId and direction need presentation dependencies");
           if (request.cursor || request.inside || request.mode || request.servicesOnly)
             throw new Error("module view cannot mix technical view options");
           return {
@@ -1221,6 +1323,7 @@ export class PainterService {
                 scope: request.scope ?? "overview",
                 density: request.density,
                 selectedIds: request.selectedIds,
+                includeRelationships: request.includeRelationships,
               }),
               graph,
               ownership,
@@ -1237,7 +1340,10 @@ export class PainterService {
           };
         }
         if (request.action === "section") {
-          const projection = buildModuleProjection(graph, ownership, { scope: request.sectionId });
+          const projection = buildModuleProjection(graph, ownership, {
+            scope: request.sectionId,
+            includeRelationships: false,
+          });
           const scopes = await loadTaskScopes({
             projectId,
             dataRoot: this.root,
@@ -1260,6 +1366,11 @@ export class PainterService {
                   incoming: 0,
                   outgoing: 0,
                   taskSummary: { state: "unavailable" },
+                  displayParentId: request.sectionId,
+                  ownerParentId: projection.scopeSummary.ownerParentId,
+                  childCount: projection.scopeSummary.childCount,
+                  semanticChildCount: projection.scopeSummary.semanticChildCount,
+                  directFileCount: projection.scopeSummary.directFileCount,
                 },
               ],
               bundles: [],

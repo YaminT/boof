@@ -27,7 +27,7 @@ const TABS: Array<{ id: PainterPanelTab; label: string }> = [
 ];
 
 function DetailsView() {
-  const { nav, projection } = usePainter();
+  const { nav, tree } = usePainter();
   const selection = nav.selection;
   if (selection.kind === "section") return <ModuleDetails id={selection.id} />;
   if (selection.kind === "node") return <FileDetails id={selection.id} />;
@@ -40,29 +40,23 @@ function DetailsView() {
     <section aria-label="Project details" className="grid gap-2">
       <Heading>Project overview</Heading>
       <p className="m-0">
-        {projection
-          ? `${projection.cards.length} modules and ${projection.totalBundles} dependency bundles.`
-          : "Loading…"}{" "}
-        Open a module to see what it contains, or choose Details on a card.
+        {tree.ready ? `${(tree.cardsOf(tree.rootId) ?? []).length} top-level items.` : "Loading…"}{" "}
+        Expand a node with its chevron. Select a node to see what it uses and what uses it.
       </p>
       <p className="m-0 text-ink-muted">
-        An arrow means the source imports the destination. It comes from static analysis.
+        Lines in the tree only mean “contains”. Dependencies come from static analysis and are
+        listed per node.
       </p>
     </section>
   );
 }
 
 function PromptView() {
-  const { prompt, caps, labelOf, projection, nav, draft, editor } = usePainter();
+  const { prompt, caps, labelOf, tree, nav, draft, editor } = usePainter();
   const ref = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => ref.current?.focus(), []);
   const modules = prompt.targets.filter((id) => id.startsWith("sec_") || id.startsWith("grp_"));
-  const files = projection
-    ? modules.reduce(
-        (sum, id) => sum + (projection.cards.find((card) => card.id === id)?.fileCount ?? 0),
-        0,
-      )
-    : 0;
+  const files = modules.reduce((sum, id) => sum + (tree.entryOf(id)?.fileCount ?? 0), 0);
   return (
     <section aria-label="Add prompt inspector" className="grid gap-3">
       <Heading>Add prompt</Heading>
@@ -282,25 +276,6 @@ function ToolsView() {
           onClick={() => nav.select({ kind: "pair", a, b })}
         >
           Compare {a && b ? `${labelOf(a)} and ${labelOf(b)}` : ""}
-        </button>
-      </section>
-      <section aria-label="Layout" className="grid gap-2 rounded-lg border border-line p-2">
-        <h3 className="m-0 font-medium">Layout</h3>
-        <button
-          type="button"
-          className={`${btn} justify-self-start`}
-          onClick={() => {
-            try {
-              for (const key of Object.keys(window.sessionStorage))
-                if (key.startsWith("boof:painter:pos:")) window.sessionStorage.removeItem(key);
-            } catch {
-              /* nothing stored */
-            }
-            nav.patchContext({ at: undefined });
-            window.dispatchEvent(new CustomEvent("painter-arrange"));
-          }}
-        >
-          Arrange unpinned
         </button>
       </section>
     </section>

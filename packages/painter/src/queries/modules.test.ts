@@ -93,4 +93,75 @@ describe("bounded module projection", () => {
         buildModuleProjection(large.graph, large.ownership, { scope: g.id }).cards.length,
       ).toBeLessThanOrEqual(12);
   });
+  it("adds exact tree metadata to every card and a scope summary", () => {
+    const { graph, ownership } = fixture(3);
+    const view = buildModuleProjection(graph, ownership, { scope: "overview" });
+    expect(view.cards[0]).toMatchObject({
+      displayParentId: "overview",
+      ownerParentId: null,
+      childCount: 1,
+      semanticChildCount: 1,
+      directFileCount: 1,
+      fileCount: 1,
+    });
+    expect(view.scopeSummary).toMatchObject({
+      id: "overview",
+      kind: "project",
+      childCount: 3,
+      semanticChildCount: 3,
+      directFileCount: 0,
+      fileCount: 3,
+    });
+    const inner = buildModuleProjection(graph, ownership, { scope: "sec_0" });
+    expect(inner.cards[0]).toMatchObject({
+      kind: "file",
+      displayParentId: "sec_0",
+      ownerParentId: "sec_0",
+      childCount: 0,
+      semanticChildCount: 0,
+      directFileCount: 0,
+    });
+    expect(inner.scopeSummary).toMatchObject({ id: "sec_0", kind: "module", directFileCount: 1 });
+  });
+  it("counts empty nested modules and groups exactly", () => {
+    const { graph, ownership } = fixture(14);
+    ownership.sections.push(
+      { id: "sec_kid", label: "Kid", parentId: "sec_0" } as never,
+      { id: "sec_kid2", label: "Kid2", parentId: "sec_kid" } as never,
+    );
+    ownership.groups = prepareModuleGroups(graph, ownership) as never;
+    const top = buildModuleProjection(graph, ownership, { scope: "overview" });
+    const group = top.cards.find((c) => c.kind === "group")!;
+    expect(group).toMatchObject({ displayParentId: "overview", ownerParentId: null });
+    expect(group.childCount).toBe(group.semanticChildCount);
+    expect(group.directFileCount).toBe(0);
+    const inside = buildModuleProjection(graph, ownership, { scope: group.id });
+    expect(inside.cards.every((c) => c.displayParentId === group.id)).toBe(true);
+    const zero = buildModuleProjection(graph, ownership, { scope: "sec_0" });
+    const kid = zero.cards.find((c) => c.id === "sec_kid")!;
+    expect(kid).toMatchObject({
+      ownerParentId: "sec_0",
+      childCount: 1,
+      directFileCount: 0,
+      fileCount: 0,
+    });
+    const kid2 = buildModuleProjection(graph, ownership, { scope: "sec_kid" }).cards[0];
+    expect(kid2).toMatchObject({ id: "sec_kid2", childCount: 0, semanticChildCount: 0 });
+  });
+  it("skips relationship work when includeRelationships is false", () => {
+    const { graph, ownership } = fixture();
+    const full = buildModuleProjection(graph, ownership, { scope: "overview" });
+    const flat = buildModuleProjection(graph, ownership, {
+      scope: "overview",
+      includeRelationships: false,
+    });
+    expect(flat.bundles).toEqual([]);
+    expect(flat.boundaries).toEqual([]);
+    expect(flat.totalBundles).toBe(0);
+    expect(flat.relationshipsIncluded).toBe(false);
+    expect(flat.cards.map((c) => [c.id, c.childCount])).toEqual(
+      full.cards.map((c) => [c.id, c.childCount]),
+    );
+    expect(full.relationshipsIncluded).toBeUndefined();
+  });
 });

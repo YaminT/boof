@@ -40,3 +40,4 @@ export type {
   ProjectionQuery as EvidenceProjectionQuery,
 } from "./queries/projection.js";
 export * from "./queries/modules.js";
+export * from "./queries/module-dependencies.js";

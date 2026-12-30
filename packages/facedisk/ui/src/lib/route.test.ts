@@ -131,6 +131,16 @@ describe("parseRoute", () => {
     });
   });
 
+  it("round trips the tree, dependencies and list views and ignores unknown ones", () => {
+    for (const view of ["tree", "dependencies", "list"] as const) {
+      const parsed = parseRoute(`p/shop/painter?sec=sec_checkout&view=${view}`);
+      expect(parsed).toMatchObject({ context: { sec: "sec_checkout", view } });
+      expect(parseRoute(formatRoute(parsed!))).toEqual(parsed);
+    }
+    const unknown = parseRoute("p/shop/painter?view=matrix");
+    expect(unknown?.name === "painter" && unknown.context?.view).toBeFalsy();
+  });
+
   it("round trips workspace scope, panel, browse view and search in the URL", () => {
     const parsed = parseRoute("p/shop/painter?sec=sec_checkout&panel=browse&browse=files&q=order");
     expect(parsed).toMatchObject({

@@ -74,6 +74,21 @@ export const draftIntent = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     id: intentId,
+    kind: z.literal("moveModule"),
+    sectionId,
+    /** null is the project root. Automatic groups are never destinations. */
+    destinationParentId: sectionId.nullable(),
+    /** The proposed folder/binding, reviewed even when the module is empty. */
+    destinationFolder: path,
+    targetPaths: z
+      .record(nodeId, path)
+      .refine((value) => Object.keys(value).length <= 500, "at most 500 moved files"),
+    /** Subtree files that deliberately stay in place; disjoint from targetPaths. */
+    retainedFileIds: z.array(nodeId).max(500),
+    purpose: text(2000),
+  }),
+  z.strictObject({
+    id: intentId,
     kind: z.literal("addArrow"),
     fromId: endpoint,
     toId: endpoint,

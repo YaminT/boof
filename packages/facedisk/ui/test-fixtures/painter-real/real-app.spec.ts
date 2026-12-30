@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { treeNodes, nodeOf, expectCleanTree, treeMetrics } from "./tree-oracle.js";
 import { TaskStore } from "../../../../heart/src/store.js";
 import {
   makeBoofCopyProject,
@@ -44,7 +46,7 @@ async function markDoneInStore(root: string, id: string) {
 /** Paints the project the first time; a later visit already has a map. */
 async function paintIfNeeded(page: Page) {
   const paint = page.getByRole("button", { name: "Paint now" });
-  const card = page.getByTestId("painter-module-card").first();
+  const card = page.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]').first();
   await expect(paint.or(card)).toBeVisible({ timeout: 30_000 });
   if (await paint.isVisible()) await paint.click();
 }
@@ -52,6 +54,107 @@ async function paintIfNeeded(page: Page) {
 async function signIn(page: Page, boof: RealBoof, link = boof.signinLink()) {
   await page.goto(link);
   await expect(page).not.toHaveURL(/auth\/browser/);
+}
+
+/** Freeze a new baseline from owner/file inventory and canonical server reads, independently of the DOM. */
+async function recordBaseline(page: Page, project: string) {
+  const baseline = await page.evaluate(async (pid) => {
+    const run = async (request: Record<string, unknown>) => {
+      const response = await fetch(`/api/v1/projects/${pid}/painter`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ request }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return (await response.json()).result;
+    };
+    const status = await run({ action: "status" });
+    const at = status.publication.id;
+    const overview = await run({
+      action: "view",
+      at,
+      scope: "overview",
+      includeRelationships: false,
+    });
+    const cards = overview.projection.cards;
+    const files = [];
+    let cursor: string | undefined;
+    do {
+      const result = await run({
+        action: "files",
+        at,
+        pageSize: 200,
+        ...(cursor ? { cursor } : {}),
+      });
+      files.push(...result.items);
+      cursor = result.nextCursor;
+    } while (cursor);
+    const matrix = await run({
+      action: "view",
+      at,
+      presentation: "dependencies",
+      scope: "overview",
+      axisIds: cards.map((card: any) => card.id),
+    });
+    cursor = matrix.nextCursor;
+    while (cursor) {
+      const result = await run({
+        action: "view",
+        at,
+        presentation: "dependencies",
+        scope: "overview",
+        axisIds: cards.map((card: any) => card.id),
+        cursor,
+      });
+      matrix.rows.push(...result.rows);
+      cursor = result.nextCursor;
+    }
+    const children: Record<string, any[]> = {};
+    for (const card of cards) {
+      if (card.kind !== "file")
+        children[card.id] = (
+          await run({ action: "view", at, scope: card.id, includeRelationships: false })
+        ).projection.cards;
+    }
+    return {
+      publication: status.publication,
+      owner: status.ownerState,
+      cards,
+      children,
+      files,
+      matrix,
+    };
+  }, project);
+  expect(new Set(baseline.files.map((file) => file.id)).size).toBe(baseline.files.length);
+  expect(baseline.matrix.rows).toHaveLength(baseline.matrix.totalPairs);
+  for (const card of baseline.cards) {
+    expect(baseline.children[card.id].length).toBeLessThanOrEqual(12);
+    if (card.kind === "module")
+      expect(
+        baseline.files.filter(
+          (file) =>
+            file.sectionId === card.id ||
+            file.ancestors.some((ancestor) => ancestor.id === card.id),
+        ),
+      ).toHaveLength(card.fileCount);
+  }
+  await writeFile(
+    join(SHOTS, `tree2-${project}-manifest.json`),
+    JSON.stringify(
+      {
+        sourceCommit: execFileSync("git", ["rev-parse", "HEAD"], {
+          cwd: repoRoot,
+          encoding: "utf8",
+        }).trim(),
+        baseline:
+          "Current uncommitted source copy; new baseline, not the historical nine-module screenshot",
+        ...baseline,
+      },
+      null,
+      2,
+    ),
+  );
+  return baseline;
 }
 
 test("the production bundle never reads the window test flag", async () => {
@@ -102,28 +205,30 @@ test.describe("painter enabled on the server", () => {
     await expect(page).toHaveURL(/\/p\/synth\/painter/);
     await expect(page.getByRole("heading", { name: "Painter unavailable" })).toHaveCount(0);
     // An unpainted project paints itself once on first open; no click is needed.
-    const cards = page.getByTestId("painter-module-card");
+    const cards = page.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]');
     await expect(cards.first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("No map yet")).toHaveCount(0);
     await expect(page.getByTestId("painter-section-frame")).toHaveCount(0);
-    await expect(page.getByTestId("painter-file-card")).toHaveCount(0);
+    await expect(page.locator('[data-tree-kind="file"]')).toHaveCount(0);
     await page.screenshot({ path: join(SHOTS, "real-painter-map.png") });
 
-    // The lib module opens its own canvas of files; its arrow's Details opens in the panel.
-    await cards
-      .filter({
-        has: page.getByTestId("painter-card-name").getByText("@synthetic/lib", { exact: true }),
-      })
-      .getByTestId("painter-card-open")
-      .click();
-    await expect(page.getByTestId("painter-file-card").first()).toBeVisible();
+    // Chevron expands containment only; a node body opens directional dependency lists.
+    await nodeOf(page, "@synthetic/lib").getByTestId("painter-node-expand").click();
+    // The package owns its manifest plus its two source files, each exactly once.
+    await expect(page.locator('[data-tree-kind="file"]')).toHaveCount(3);
+    await expect(page.locator('[data-tree-kind="file"]')).toContainText([
+      "package.json",
+      "greet.ts",
+      "index.ts",
+    ]);
+    await expect(page.getByTestId("painter-panel")).toHaveCount(0);
     await page.getByRole("button", { name: "Files", exact: true }).click();
     await expect(page.getByTestId("painter-file-totals")).toContainText("total");
-    await page.getByRole("button", { name: "Connections" }).click();
+    await page.getByRole("button", { name: "Close panel" }).click();
+    await nodeOf(page, "@synthetic/app").getByTestId("painter-node-select").click();
     await page
-      .getByRole("list", { name: "Connections list" })
-      .getByRole("button", { name: /^Details: / })
-      .first()
+      .getByRole("region", { name: "Uses", exact: true })
+      .getByRole("button", { name: /^Details:/ })
       .click();
     const details = page.getByRole("region", { name: "Connection details" });
     await expect(details).toContainText("import");
@@ -153,33 +258,33 @@ test.describe("painter enabled on the server", () => {
     // 1. Module cards, no frames.
     await page.goto(`${boof.base}/p/synth/painter`);
     await paintIfNeeded(page);
-    const cards = page.getByTestId("painter-module-card");
+    const cards = page.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]');
     await expect(cards.first()).toBeVisible({ timeout: 60_000 });
     const count = await cards.count();
     expect(count).toBeGreaterThanOrEqual(2);
     await expect(page.getByTestId("painter-section-frame")).toHaveCount(0);
-    const ids = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-card-id")!));
-    const first = page.locator(`[data-testid="painter-module-card"][data-card-id="${ids[0]}"]`);
-    const firstName = (await first.getByTestId("painter-card-name").textContent())!.trim();
+    const ids = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-tree-id")!));
+    const first = page.locator(`[data-testid="painter-tree-node"][data-tree-id="${ids[0]}"]`);
+    const firstName = (await first.getByTestId("painter-node-name").textContent())!.trim();
     await page.screenshot({ path: join(SHOTS, "authoring-1-module-cards.png") });
 
     // 2. Details is a separate action from opening; Rename display label is map-only and persists.
-    await first.getByTestId("painter-card-details").click();
+    await first.getByTestId("painter-node-select").click();
     const panel = page.getByTestId("painter-panel");
     await expect(panel.getByRole("region", { name: "Module details" })).toBeVisible();
     await expect(cards).toHaveCount(count);
     await panel.getByRole("textbox", { name: /Rename display label/ }).fill("Renamed module");
     await panel.getByRole("button", { name: "Rename label" }).click();
-    await expect(first.getByTestId("painter-card-name")).toHaveText("Renamed module", {
+    await expect(first.getByTestId("painter-node-name")).toHaveText("Renamed module", {
       timeout: 30_000,
     });
     await page.reload();
-    await expect(first.getByTestId("painter-card-name")).toHaveText("Renamed module", {
+    await expect(first.getByTestId("painter-node-name")).toHaveText("Renamed module", {
       timeout: 60_000,
     });
     await page.getByRole("button", { name: "Coverage" }).click();
     await page.getByRole("button", { name: "Paint now" }).click();
-    await expect(first.getByTestId("painter-card-name")).toHaveText("Renamed module", {
+    await expect(first.getByTestId("painter-node-name")).toHaveText("Renamed module", {
       timeout: 60_000,
     });
     await expect(cards).toHaveCount(count);
@@ -189,11 +294,11 @@ test.describe("painter enabled on the server", () => {
     await page.keyboard.press("Escape");
     await cards
       .nth(0)
-      .getByTestId("painter-card-open")
+      .getByTestId("painter-node-select")
       .click({ modifiers: ["Control"] });
     await cards
       .nth(1)
-      .getByTestId("painter-card-open")
+      .getByTestId("painter-node-select")
       .click({ modifiers: ["Control"] });
     await expect(cards).toHaveCount(count);
     await expect(
@@ -204,7 +309,8 @@ test.describe("painter enabled on the server", () => {
     while ((await targets.count()) > 0) await targets.first().click();
 
     // 4. Add prompt on a module: the task exists with scope files and relations.
-    await cards.nth(0).getByTestId("painter-card-details").click();
+    // The renamed module sorts to a new position, so address it by its canonical id.
+    await first.getByTestId("painter-node-select").click();
     await page
       .getByTestId("painter-panel")
       .getByRole("button", { name: "Add prompt", exact: true })
@@ -229,7 +335,12 @@ test.describe("painter enabled on the server", () => {
 
     // An arrow prompt from the connection Details (arrows are relations).
     await page.getByRole("button", { name: "Close panel" }).click();
-    await page.getByTestId("painter-bundle").first().click();
+    await first.getByTestId("painter-node-select").click();
+    await page
+      .getByTestId("painter-uses")
+      .getByRole("button", { name: /^Details:/ })
+      .first()
+      .click();
     await page.getByRole("button", { name: "Add prompt for this arrow" }).click();
     await page.getByRole("textbox", { name: "Prompt text" }).fill("Tighten this arrow");
     await page.getByRole("button", { name: "Create draft task" }).click();
@@ -242,8 +353,10 @@ test.describe("painter enabled on the server", () => {
 
     // 5. Card status text, live. A draft is never shown as queued; done offers Map changes.
     await page.getByRole("button", { name: "Close panel" }).click();
-    const status = first.getByTestId("painter-card-status");
-    await expect(status).toHaveText("1 draft", { timeout: 30_000 });
+    const status = first.getByTestId("painter-node-status");
+    await expect(status).toHaveAttribute("data-state", "draft", { timeout: 30_000 });
+    await first.getByTestId("painter-node-select").click();
+    await expect(page.getByTestId("painter-details-tasks")).toContainText("draft");
     await page.screenshot({ path: join(SHOTS, "authoring-3-draft-status.png") });
     await markDoneInStore(boof.root, "improve-this-flow-safely");
     await expect
@@ -251,8 +364,11 @@ test.describe("painter enabled on the server", () => {
         timeout: 30_000,
       })
       .toBe("done");
-    await expect(status).toHaveText("Done · Review", { timeout: 30_000 });
-    await status.click();
+    // The connection task also rolls up onto the source; complete it through legal fake transitions too.
+    await markDoneInStore(boof.root, "tighten-this-arrow");
+    await expect(status).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await expect(page.getByTestId("painter-details-tasks")).toHaveText("Done · Review");
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const changes = page.getByRole("button", {
       name: "Map changes for Improve this flow safely",
     });
@@ -275,7 +391,9 @@ test.describe("painter enabled on the server", () => {
           await input.fill(clientKey);
           await other.getByRole("button", { name: "Continue" }).click();
         }
-        await expect(other.getByTestId("painter-module-card").first()).toBeVisible({
+        await expect(
+          other.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]').first(),
+        ).toBeVisible({
           timeout: 5_000,
         });
       }).toPass({ timeout: 60_000 });
@@ -295,7 +413,11 @@ test.describe("painter enabled on the server", () => {
         }),
       });
     const noTasks = await variant(FULL_SCOPES.filter((scope) => scope !== "tasks:write"));
-    await noTasks.other.getByTestId("painter-card-details").first().click();
+    await noTasks.other
+      .locator('[data-testid="painter-tree-node"][data-tree-kind="module"]')
+      .first()
+      .getByTestId("painter-node-select")
+      .click();
     await noTasks.other
       .getByTestId("painter-panel")
       .getByRole("button", { name: "Add prompt", exact: true })
@@ -307,7 +429,11 @@ test.describe("painter enabled on the server", () => {
     expect((await promptRequest(noTasks.clientKey)).status).toBe(403);
     await noTasks.other.screenshot({ path: join(SHOTS, "authoring-5-no-tasks-write.png") });
     const noEdit = await variant(FULL_SCOPES.filter((scope) => scope !== "painter:edit"));
-    await noEdit.other.getByTestId("painter-card-details").first().click();
+    await noEdit.other
+      .locator('[data-testid="painter-tree-node"][data-tree-kind="module"]')
+      .first()
+      .getByTestId("painter-node-select")
+      .click();
     await expect(
       noEdit.other.getByRole("textbox", { name: /Rename display label/ }),
     ).toBeDisabled();
@@ -315,8 +441,12 @@ test.describe("painter enabled on the server", () => {
     await noEdit.other.screenshot({ path: join(SHOTS, "authoring-6-no-painter-edit.png") });
     // Read-only navigation still works without painter:edit.
     await noEdit.other.getByRole("button", { name: "Close panel" }).click();
-    await noEdit.other.getByTestId("painter-card-open").first().click();
-    await expect(noEdit.other.getByTestId("painter-file-card").first()).toBeVisible();
+    await noEdit.other
+      .locator('[data-testid="painter-tree-node"][data-tree-kind="module"]')
+      .first()
+      .getByTestId("painter-node-expand")
+      .click();
+    await expect(noEdit.other.locator('[data-tree-kind="file"]').first()).toBeVisible();
   });
 
   test("a real copy of Boof files shows the tasks.diff arrow with route and handler evidence", async ({
@@ -326,21 +456,50 @@ test.describe("painter enabled on the server", () => {
     await signIn(page, boof);
     await page.goto(`${boof.base}/p/boofcopy/painter`);
     await paintIfNeeded(page);
-    await expect(page.getByTestId("painter-module-card").first()).toBeVisible({ timeout: 90_000 });
+    await expect(
+      page.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]').first(),
+    ).toBeVisible({ timeout: 90_000 });
+    const baseline = await recordBaseline(page, "boofcopy");
+    const metrics = await expectCleanTree(page);
+    expect(metrics.nodes).toBe(baseline.cards.length + 1);
+    expect(metrics.nodes).toBeLessThanOrEqual(64);
+    expect(metrics.zoom).toBeGreaterThanOrEqual(0.85);
+    await page.screenshot({ path: join(SHOTS, "tree2-boofcopy-initial.png") });
+    const timing = await page.evaluate(() => performance.now());
+    await page.getByRole("button", { name: "Dependencies", exact: true }).click();
+    await expect(page.getByTestId("painter-matrix-summary")).toHaveText(
+      `${baseline.cards.length} axes · ${baseline.matrix.totalPairs} ordered pairs`,
+    );
+    const matrixMs = await page.evaluate((start) => performance.now() - start, timing);
+    await writeFile(
+      join(SHOTS, "tree2-boofcopy-performance.json"),
+      JSON.stringify({
+        matrixMs,
+        nodes: metrics.nodes,
+        files: baseline.files.length,
+        pairs: baseline.matrix.totalPairs,
+      }),
+    );
+    await page.screenshot({ path: join(SHOTS, "tree2-boofcopy-dependencies.png") });
+    await page.getByRole("button", { name: "Tree", exact: true }).click();
     // Search finds the receiver file anywhere in the map and opens its containing module.
     const search = page.getByRole("searchbox", { name: "Search the map" });
-    await search.fill("services/service.ts");
+    await search.fill("ChangesPanel.tsx");
     await search.press("Enter");
     await page
       .getByRole("list", { name: "Search matches" })
-      .getByRole("button", { name: /api\/services\/service\.ts$/ })
+      .getByRole("button", { name: /components\/ChangesPanel\.tsx$/ })
       .first()
       .click();
     // The receiver file lists the UI caller as an incoming HTTP link.
-    const incoming = page.getByRole("region", { name: "Incoming links" });
-    await expect(incoming).toContainText("ChangesPanel.tsx", { timeout: 30_000 });
+    const incoming = page.getByRole("region", { name: "Uses", exact: true });
+    await expect(incoming.getByRole("heading")).toHaveText(/Uses \(\d+\)/);
+    const showAll = incoming.getByRole("button", { name: /^Show all/ });
+    if (await showAll.count()) await showAll.click();
+    // The neighbour is the destination module; the exact service.ts endpoint is in its connection Details.
+    await expect(incoming).toContainText("heart-server", { timeout: 30_000 });
     await incoming
-      .getByRole("button", { name: /^Details: ChangesPanel\.tsx to service\.ts/ })
+      .getByRole("button", { name: /^Details: ChangesPanel\.tsx to .*heart-server/ })
       .click();
     const details = page.getByRole("region", { name: "Connection details" });
     await expect(details).toContainText("ChangesPanel.tsx");
@@ -377,7 +536,7 @@ test.describe("painter enabled on the server", () => {
     expect(paths.join("\n")).toMatch(/tasks\.ts|service\.ts|app\.ts|rest\.ts/);
   });
 
-  test("the 240-file overflow source keeps every canvas within 12 + 4 cards and Browse lists every file once", async ({
+  test("the 240-file overflow source enforces tree caps atomically and Files lists every file once", async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -385,44 +544,55 @@ test.describe("painter enabled on the server", () => {
     await signIn(page, boof);
     await page.goto(`${boof.base}/p/overflow/painter`);
     await paintIfNeeded(page);
-    const cards = page.getByTestId("painter-module-card");
-    await expect(cards.first()).toBeVisible({ timeout: 60_000 });
-    expect(await cards.count()).toBeLessThanOrEqual(12);
-    await expect(page.getByTestId("painter-file-card")).toHaveCount(0);
-    await expect(page.getByTestId("painter-boundary-card")).toHaveCount(0);
-    // Drill down through automatic groups: every canvas obeys the caps until files appear.
-    for (let depth = 0; depth < 6; depth += 1) {
-      const files = await page.getByTestId("painter-file-card").count();
-      expect((await cards.count()) + files).toBeLessThanOrEqual(12);
-      expect(await page.getByTestId("painter-boundary-card").count()).toBeLessThanOrEqual(4);
-      if (files > 0) break;
-      // A long chain extends past the canvas (pan and the minimap reach the rest): open a card in view.
-      const canvas = (await page.getByTestId("painter-canvas").boundingBox())!;
-      let opened = false;
-      for (const card of await cards.all()) {
-        const box = await card.boundingBox();
-        if (box && box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width) {
-          await card.getByTestId("painter-card-open").click();
-          opened = true;
-          break;
-        }
+    await expect(nodeOf(page, "General")).toBeVisible({ timeout: 60_000 });
+    await nodeOf(page, "General").getByTestId("painter-node-select").click();
+    await page.getByRole("button", { name: "Focus tree here", exact: true }).click();
+    await expect(treeNodes(page)).toHaveCount(13); // General + twelve persisted groups
+    await expect(page.locator('[data-tree-kind="group"]')).toHaveCount(12);
+    let refused = false;
+    for (let step = 0; step < 30; step++) {
+      const metrics = await expectCleanTree(page);
+      expect(metrics.nodes).toBeLessThanOrEqual(64);
+      const parents = await treeNodes(page).evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-tree-parent")),
+      );
+      for (const id of new Set(parents.filter(Boolean)))
+        expect(parents.filter((parent) => parent === id).length).toBeLessThanOrEqual(12);
+      const ids = await treeNodes(page).evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-tree-id")),
+      );
+      const expand = page
+        .locator('[data-tree-kind="group"][aria-expanded="false"]')
+        .getByTestId("painter-node-expand")
+        .first();
+      if (!(await expand.count())) break;
+      await expand.dispatchEvent("click");
+      await expect
+        .poll(
+          async () =>
+            (await treeNodes(page).count()) !== ids.length ||
+            (await page
+              .getByText("Focus this branch to see its children", { exact: true })
+              .count()) > 0,
+        )
+        .toBe(true);
+      if (await page.getByText("Focus this branch to see its children", { exact: true }).count()) {
+        expect(
+          await treeNodes(page).evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("data-tree-id")),
+          ),
+        ).toEqual(ids);
+        await page
+          .getByRole("button", { name: "Focus tree here", exact: true })
+          .dispatchEvent("click");
+        await expect(treeNodes(page)).toHaveCount(11); // subgroup + its ten files
+        refused = true;
+        break;
       }
-      expect(opened).toBe(true);
-      await expect(page).toHaveURL(/sec=/);
-      await page.waitForTimeout(400);
     }
-    // A connection at a leaf canvas opens its Details without an unavailable-endpoint error.
-    const bundle = page.getByTestId("painter-bundle").first();
-    if (await bundle.count()) {
-      await bundle.click();
-      const details = page.getByRole("region", { name: "Connection details" });
-      await expect(details).toBeVisible();
-      await expect(details).not.toContainText("Painter endpoint is unavailable");
-      // Known gap (server): the connection action returns no items for some file pairs in this 240-file
-      // chain even though the card says "1 import"; the panel must still open without an error.
-      await page.getByRole("button", { name: "Close panel" }).click();
-    }
-    await page.screenshot({ path: join(SHOTS, "real-boof-details.png") });
+    expect(refused).toBe(true);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+    await page.screenshot({ path: join(SHOTS, "tree2-overflow-focused.png") });
     // Browse reaches all 240 source files exactly once (the list pages past 200).
     await page.getByRole("button", { name: "Files", exact: true }).click();
     await expect(page.getByTestId("painter-file-totals")).toContainText("240 application");
@@ -434,27 +604,104 @@ test.describe("painter enabled on the server", () => {
     expect(rows.filter((row) => /src\/node-\d{3}\.ts$/.test(row))).toHaveLength(240);
   });
 
-  test("the real Boof map opens service.ts uses and the tasks.diff evidence arrow", async ({
+  test("a frozen full Boof copy keeps tree caps, complete matrix counts and evidence navigation", async ({
     page,
   }) => {
-    test.setTimeout(120_000);
-    test.skip(!REAL_TREE, "Set BOOF_PAINTER_REAL_TREE to run the real checkout journey");
+    test.setTimeout(300_000);
+    test.skip(
+      !REAL_TREE,
+      "Set BOOF_PAINTER_REAL_TREE to this repo to freeze a full source fixture",
+    );
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, boof);
+    const started = Date.now();
     await page.goto(`${boof.base}/p/boof-real/painter`);
     await paintIfNeeded(page);
-    await expect(page.getByTestId("painter-module-card").first()).toBeVisible({ timeout: 120_000 });
-    expect(await page.getByTestId("painter-module-card").count()).toBeLessThanOrEqual(12);
+    await expect(treeNodes(page).nth(1)).toBeVisible({ timeout: 120_000 });
+    const firstTreeMs = Date.now() - started;
+    const baseline = await recordBaseline(page, "boof-real");
+    const initial = await expectCleanTree(page);
+    expect(initial.nodes).toBe(baseline.cards.length + 1);
+    expect(initial.depths).toEqual([1, baseline.cards.length]);
+    expect(initial.zoom).toBeGreaterThanOrEqual(0.85);
+    await expect(page.locator('[data-tree-kind="file"]')).toHaveCount(0);
+    await expect(page.getByTestId("painter-panel")).toHaveCount(0);
+    await page.screenshot({ path: join(SHOTS, "tree2-boof-full-initial.png") });
+    const server = baseline.cards.find((card) => card.label === "@boof/heart-server")!;
+    const node = page.locator(`[data-tree-id="${server.id}"]`);
+    await node.getByTestId("painter-node-select").dispatchEvent("click");
+    await expect(page.getByRole("region", { name: "Module details" })).toContainText(
+      "@boof/heart-server",
+    );
+    for (const direction of ["uses", "used-by"]) {
+      const list = page.getByTestId(`painter-${direction}`);
+      await expect(list.getByRole("heading")).toHaveText(/\(\d+\)/);
+      const more = list.getByRole("button", { name: /^Show all/ });
+      if (await more.count()) await more.click();
+    }
+    expect((await expectCleanTree(page)).nodes).toBe(initial.nodes);
+    await page.screenshot({ path: join(SHOTS, "tree2-boof-full-details.png") });
+    await page.getByRole("button", { name: "Close panel", exact: true }).click();
+    const expandStart = Date.now();
+    await node.getByTestId("painter-node-expand").dispatchEvent("click");
+    const k = baseline.children[server.id].length;
+    await expect(treeNodes(page)).toHaveCount(initial.nodes + k);
+    const expansionMs = Date.now() - expandStart;
+    expect((await expectCleanTree(page)).depths).toEqual([1, baseline.cards.length, k]);
+    expect(
+      await page
+        .locator(`[data-tree-id][data-tree-parent="${server.id}"]`)
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-tree-id")).sort()),
+    ).toEqual(baseline.children[server.id].map((card) => card.id).sort());
+    await page.getByRole("button", { name: "Dependencies", exact: true }).click();
+    const matrixStart = Date.now();
+    await expect(page.getByTestId("painter-matrix-summary")).toHaveText(
+      `${baseline.cards.length} axes · ${baseline.matrix.totalPairs} ordered pairs`,
+    );
+    const matrixMs = Date.now() - matrixStart;
+    await expect(
+      page.locator('[data-testid="painter-matrix-cell"]:not([data-count="0"])'),
+    ).toHaveCount(baseline.matrix.totalPairs);
+    for (const cell of baseline.matrix.rows)
+      await expect(
+        page.locator(
+          `[data-testid="painter-matrix-cell"][data-from="${cell.fromId}"][data-to="${cell.toId}"]`,
+        ),
+      ).toHaveAttribute("data-count", String(cell.relationCount));
+    await page.screenshot({ path: join(SHOTS, "tree2-boof-full-dependencies.png") });
+    await writeFile(
+      join(SHOTS, "tree2-boof-full-performance.json"),
+      JSON.stringify(
+        {
+          firstTreeMs,
+          expansionMs,
+          matrixMs,
+          initialNodes: initial.nodes,
+          expandedNodes: initial.nodes + k,
+          heartServerChildren: k,
+          files: baseline.files.length,
+          axes: baseline.cards.length,
+          pairs: baseline.matrix.totalPairs,
+        },
+        null,
+        2,
+      ),
+    );
+    await page.getByRole("button", { name: "Tree", exact: true }).click();
+    await expect(treeNodes(page)).toHaveCount(initial.nodes + k);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expectCleanTree(page);
     const search = page.getByRole("searchbox", { name: "Search the map" });
-    await search.fill("service.ts");
+    await search.fill("services/service.ts");
     await search.press("Enter");
     await page
       .getByRole("list", { name: "Search matches" })
-      .getByRole("button", { name: /service\.ts$/ })
+      .getByRole("button", { name: /api\/services\/service\.ts$/ })
       .first()
       .click();
-    const incoming = page.getByRole("region", { name: "Incoming links" });
-    await expect(incoming).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Used by", exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
   });
 
   test("clients: Painter shows only with projects:read and painter:read", async ({ browser }) => {

@@ -37,6 +37,14 @@ export interface ProposedEndpoint {
   toFileId: string | null;
   purpose: string;
 }
+/** A reviewed parent/binding change, kept so a later verified owner update can reconcile it. */
+export interface ModuleMove {
+  intentId: string;
+  sectionId: string;
+  fromParentId: string | null;
+  destinationParentId: string | null;
+  destinationFolder: string;
+}
 export interface ResolvedScope {
   /** Existing paths the runner is expected to change, plus proposed new paths. */
   willChange: ScopeFile[];
@@ -51,6 +59,8 @@ export interface ResolvedScope {
   explicitSectionIds: string[];
   relationIds: string[];
   proposedEndpoints: ProposedEndpoint[];
+  /** Present only when the batch contains moveModule intents. */
+  moduleMoves?: ModuleMove[];
   summary: string[];
   issues: IntentIssue[];
   digest: string;
@@ -143,6 +153,28 @@ export function resolveIntentScope(
   const gone = new Map<string, string>();
   const refs: Array<{ section: string; intentId: string }> = [];
   const movedAway = new Set<string>();
+  const moduleMoves: ModuleMove[] = [];
+  const effectiveParent = new Map<string, string | null>();
+  for (const intent of batch.intents)
+    if (intent.kind === "moveModule" && !effectiveParent.has(intent.sectionId))
+      effectiveParent.set(intent.sectionId, intent.destinationParentId);
+  const isGroup = (id: string) =>
+    id.startsWith("sec_auto_") || (ownership.groups ?? []).some((g) => g.id === id);
+  /** Ancestors of a section after every moveModule in the batch is applied. */
+  const movedChain = (id: string): string[] => {
+    const seen = new Set<string>();
+    const chain: string[] = [];
+    for (let at: string | null | undefined = id; at && !seen.has(at);) {
+      seen.add(at);
+      chain.push(at);
+      at = effectiveParent.has(at)
+        ? effectiveParent.get(at)
+        : existing.has(at)
+          ? (existing.get(at)?.parentId ?? null)
+          : (proposed.get(at)?.parentId ?? null);
+    }
+    return chain;
+  };
 
   const add = (
     into: Map<string, ScopeFile>,
@@ -416,6 +448,115 @@ export function resolveIntentScope(
         owners.add(intent.destinationSectionId);
         break;
       }
+      case "moveModule": {
+        ref(intent.sectionId, id);
+        const known = needSection(intent.sectionId, id, false);
+        const parent = intent.destinationParentId;
+        let parentOk = true;
+        if (parent) {
+          ref(parent, id);
+          if (isGroup(parent)) {
+            issue("error", "group_destination", "An automatic group cannot hold a module", id);
+            parentOk = false;
+          } else parentOk = needSection(parent, id);
+        }
+        summary.push(
+          `Move module "${sectionLabel(intent.sectionId)}" (${intent.sectionId}) under ${parent ? `"${sectionLabel(parent)}"` : "the project root"}, to folder ${intent.destinationFolder.replace(/\/+$/, "")}/`,
+        );
+        if (
+          batch.intents.filter((i) => i.kind === "moveModule" && i.sectionId === intent.sectionId)
+            .length > 1
+        )
+          issue(
+            "error",
+            "conflict",
+            `${sectionLabel(intent.sectionId)} is moved more than once`,
+            id,
+          );
+        if (known && parent && parentOk && movedChain(parent).includes(intent.sectionId))
+          issue(
+            "error",
+            "hierarchy_cycle",
+            "A module cannot move into itself or one of its own descendants",
+            id,
+          );
+        if (!known) break;
+        const folderOk = checkPath(intent.destinationFolder, id, "Folder");
+        const folder = intent.destinationFolder.replace(/\/+$/, "");
+        const inventory = new Set(sectionFiles(intent.sectionId));
+        const retained = new Set(needFiles(intent.retainedFileIds, id));
+        const targets = Object.keys(intent.targetPaths);
+        for (const f of [...retained, ...needFiles(targets, id)])
+          if (!inventory.has(f))
+            issue(
+              "error",
+              "not_member",
+              `${pathOf(f)} is not in ${sectionLabel(intent.sectionId)}`,
+              id,
+            );
+        for (const f of targets)
+          if (retained.has(f))
+            issue("error", "retained_conflict", `${pathOf(f)} is both moved and retained`, id);
+        if (folderOk) {
+          if (
+            [...nodes.values()].some(
+              (n) =>
+                n.kind === "file" &&
+                !inventory.has(n.id) &&
+                (pathOf(n.id) === folder || pathOf(n.id).startsWith(`${folder}/`)),
+            )
+          )
+            issue("error", "folder_exists", `${folder} already contains other code`, id);
+          write.set(`proposed:${folder}/`, {
+            path: `${folder}/`,
+            proposed: true,
+            reasons: ["module folder"],
+            intentIds: [id],
+          });
+        }
+        const moved = new Set<string>();
+        for (const f of [...inventory].sort(cmp)) {
+          claim(f, id);
+          if (retained.has(f)) {
+            summary.push(`Keep ${pathOf(f)} in place`);
+            add(context, f, "stays in place", id);
+            continue;
+          }
+          const to = intent.targetPaths[f];
+          if (!to) {
+            issue("error", "missing_target_path", `Choose a target path for ${pathOf(f)}`, id);
+            add(write, f, "move module", id);
+            continue;
+          }
+          moved.add(f);
+          summary.push(`Move ${pathOf(f)} → ${to}`);
+          if (!checkPath(to, id, "Target path")) {
+            add(write, f, "move module", id);
+            continue;
+          }
+          if (folderOk && !to.startsWith(`${folder}/`))
+            issue("error", "outside_destination", `${to} is outside ${folder}/`, id);
+          if (to === pathOf(f)) issue("error", "path_collision", `${to} is the current path`, id);
+          else if (pendingTargets.has(to) || allPaths.has(to))
+            issue("error", "path_collision", `${to} already exists`, id);
+          pendingTargets.set(to, id);
+          movedAway.add(f);
+          add(write, f, "move module", id, { movedTo: to });
+        }
+        for (const f of importersOf(moved)) add(write, f, "importer path update", id);
+        for (const f of importedBy(moved))
+          if (!inventory.has(f)) add(context, f, "boundary dependency", id);
+        owners.add(intent.sectionId);
+        if (parent && parentOk) owners.add(parent);
+        moduleMoves.push({
+          intentId: id,
+          sectionId: intent.sectionId,
+          fromParentId: existing.get(intent.sectionId)?.parentId ?? null,
+          destinationParentId: parent,
+          destinationFolder: folder,
+        });
+        break;
+      }
       case "addArrow": {
         summary.push(
           `Connect ${endpointLabel(intent.fromId)} → ${endpointLabel(intent.toId)} (import): ${endpointLabel(intent.sourceFileId)} imports ${endpointLabel(intent.targetFileId ?? intent.toId)}${intent.purpose.trim() ? ` — ${intent.purpose.trim()}` : ""}`,
@@ -659,6 +800,7 @@ export function resolveIntentScope(
     explicitSectionIds: [...explicit].filter(knownSection).sort(cmp),
     relationIds: [...relationIds].sort(cmp),
     proposedEndpoints,
+    ...(moduleMoves.length ? { moduleMoves } : {}),
     summary,
   };
   issues.sort(

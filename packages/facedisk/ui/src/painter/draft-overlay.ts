@@ -74,6 +74,7 @@ export function coalesce(
   const same = (item: PainterDraftIntent) => {
     if (item.kind !== next.kind) return false;
     switch (next.kind) {
+      case "moveModule":
       case "renameCode":
         return (item as typeof next).sectionId === next.sectionId;
       case "moveFile":
@@ -199,6 +200,13 @@ export function computeOverlay(
       case "merge":
         for (const id of intent.sectionIds) mark(id, "Merge");
         break;
+      case "moveModule":
+        mark(
+          intent.sectionId,
+          `Move → ${intent.destinationParentId ? (sections.find((section) => section.id === intent.destinationParentId)?.label ?? intent.destinationParentId) : "Project root"}`,
+        );
+        mark(intent.destinationParentId ?? "overview", "Move destination");
+        break;
       case "moveFile":
         for (const id of intent.fileIds) mark(id, "Move");
         break;
@@ -260,6 +268,42 @@ export function computeOverlay(
   return { ghosts, arrows: [...merged.values()], marks };
 }
 
+/**
+ * The draft as the tree shows it: a dashed placeholder under each intended parent that is open and
+ * a pending-change note per observed node. Proposed dependencies are never drawn in the tree; they
+ * appear in the selection's lists. Observed counts and parents are untouched.
+ */
+export function computeTreeOverlay(
+  batch: PainterDraftBatch | null,
+  scopes: readonly string[],
+  sections: readonly SectionLite[],
+  fileItems: readonly FileItem[],
+): { ghosts: Map<string, OverlayGhost[]>; marks: Map<string, { text: string; struck: boolean }> } {
+  const ghosts = new Map<string, OverlayGhost[]>();
+  const marks = new Map<string, { text: string; struck: boolean }>();
+  if (!batch || batch.intents.length === 0) return { ghosts, marks };
+  const seen = new Set<string>();
+  for (const scope of scopes) {
+    const overlay = computeOverlay(
+      batch,
+      {
+        scope,
+        ancestors: [],
+        cards: [],
+        boundaries: [],
+        bundles: [],
+      } as unknown as ModuleProjection,
+      sections,
+      fileItems,
+    );
+    const here = overlay.ghosts.filter((ghost) => !ghost.outside && !seen.has(ghost.id));
+    for (const ghost of here) seen.add(ghost.id);
+    if (here.length) ghosts.set(scope, here);
+    for (const [id, mark] of overlay.marks) marks.set(id, mark);
+  }
+  return { ghosts, marks };
+}
+
 /** One plain sentence per intent, from ids resolved against the map. */
 export function describeIntent(
   intent: PainterDraftIntent,
@@ -285,6 +329,10 @@ export function describeIntent(
     }
     case "moveFile":
       return `Move ${intent.fileIds.map((id) => `${name(id)} → ${intent.targetPaths[id] ?? "?"}`).join(", ")}`;
+    case "moveModule":
+      return `Move module ${labelOf(intent.sectionId)} into ${
+        intent.destinationParentId ? labelOf(intent.destinationParentId) : "the project root"
+      } (${intent.destinationFolder})`;
     case "addArrow":
       return `Connect ${name(intent.fromId)} → ${name(intent.toId)}: ${name(intent.sourceFileId)} imports ${intent.targetFileId ? name(intent.targetFileId) : name(intent.toId)}`;
     case "deleteArrow":

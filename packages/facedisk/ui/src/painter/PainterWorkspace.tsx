@@ -1,67 +1,47 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
 } from "react";
 import {
   Background,
+  ControlButton,
   Controls,
-  MarkerType,
   MiniMap,
   ReactFlow,
-  applyNodeChanges,
   type Edge,
   type Node,
-  type NodeChange,
   type ReactFlowInstance,
   type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { ContainmentLayer, TreeCard, type Related, type TreeActions } from "./ModuleCard.js";
+import type { OverlayGhost } from "./draft-overlay.js";
 import {
-  BoundaryCard,
-  BundleEdge,
-  FileCard,
-  GhostCard,
-  ModuleCard,
-  ProposedEdge,
-  type BoundaryNodeData,
-  type BundleEdgeData,
-  type CardActions,
-  type GhostNodeData,
-  type ModuleNodeData,
-  type ProposedEdgeData,
-} from "./ModuleCard.js";
-import { EMPTY_OVERLAY, type Overlay } from "./draft-overlay.js";
-import { summaryStatus } from "./status.js";
-import {
-  BOUNDARY_H,
-  BOUNDARY_W,
-  COMPACT_RANK_SEP,
-  MIN_FIT_ZOOM,
-  RANK_SEP,
-  layoutBounds,
-  layoutModules,
-  nodeKey,
-  sizeOf,
-  type LayoutNode,
-  type Point,
+  FIT_PADDING,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  NODE_H,
+  NODE_W,
+  compensate,
+  fitViewport,
+  layoutTree,
+  type TreeLayout,
 } from "./module-layout.js";
-import type { ModuleBoundary, ModuleProjection } from "./types.js";
+import { MAX_NODES, type PainterTree, type TreeNode } from "./usePainterTree.js";
 
-const nodeTypes = {
-  module: ModuleCard,
-  file: FileCard,
-  boundary: BoundaryCard,
-  ghost: GhostCard,
-};
-const edgeTypes = { bundle: BundleEdge, proposed: ProposedEdge };
+const nodeTypes = { tree: TreeCard };
+/** The tree draws its own containment connectors; React Flow gets no edges. */
+const noEdges: Edge[] = [];
 
-/** Progress with elapsed seconds and card-shaped placeholders, so a slow answer never looks empty. */
+/** Progress with elapsed seconds and node-shaped placeholders, so a slow answer never looks empty. */
 function ProgressPlaceholder({ phase }: { phase: "reading" | "painting" }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -80,12 +60,12 @@ function ProgressPlaceholder({ phase }: { phase: "reading" | "painting" }) {
           {seconds}s{seconds >= 8 ? " · large projects take a little longer" : ""}
         </span>
       </p>
-      <div aria-hidden="true" className="mt-6 flex flex-wrap gap-6 opacity-60">
+      <div aria-hidden="true" className="mt-6 grid gap-3 opacity-60">
         {Array.from({ length: 6 }, (_, index) => (
           <div
             key={index}
-            className="animate-pulse rounded-xl border border-line bg-surface"
-            style={{ width: 232, height: 120 }}
+            className="animate-pulse rounded-lg border border-line bg-surface"
+            style={{ width: NODE_W, height: NODE_H }}
           />
         ))}
       </div>
@@ -95,483 +75,471 @@ function ProgressPlaceholder({ phase }: { phase: "reading" | "painting" }) {
 
 export type Crumb = { id: string; label: string };
 
+export type DropVerdict = "valid" | "invalid";
+
 export type WorkspaceProps = {
   pid: string;
-  scope: string;
+  rootId: string;
   projectName: string;
-  /** Root → current scope, excluding the project root. */
+  /** Root → displayed root, excluding the project root. */
   ancestors: Crumb[];
-  projection?: ModuleProjection;
+  tree: PainterTree;
   loading: boolean;
   error?: string;
   hasPublication: boolean;
   /** What the canvas is waiting for, shown as progress instead of a blank map. */
   phase?: "reading" | "painting" | null;
-  /** Ids of the selected cards (modules, files, boundaries). */
-  selectedIds: readonly string[];
+  /** The explicitly selected node (outline); undefined when nothing is selected. */
+  selectedId?: string;
+  /** Ctrl/Cmd-click edit target set. */
+  editIds?: ReadonlySet<string>;
+  /** Soft outlines for neighbours of the selection (only while Details is open). */
+  related?: ReadonlyMap<string, Related>;
   statusFor(id: string): { label: string; state: string };
-  /** Draft overlay: ghost cards, proposed arrows and card notes. */
-  overlay?: Overlay;
-  /** Opens the draft review (a ghost or proposed arrow was chosen). */
+  /** Draft placeholders by the parent they are proposed under. */
+  ghosts?: ReadonlyMap<string, OverlayGhost[]>;
+  marks?: ReadonlyMap<string, { text: string; struck: boolean }>;
   openDraft?(): void;
   /** Draft tray, shown between the canvas and the source footer only while a draft exists. */
   tray?: ReactNode;
-  actions: CardActions;
-  openBoundary(boundary: ModuleBoundary): void;
-  openBundle(bundleId: string, fromId: string, toId: string): void;
-  density: "all" | "strongest" | "selected";
-  onDensity(next: "all" | "strongest" | "selected"): void;
-  panelTab?: string;
+  onSelect(id: string, event: MouseEvent | KeyboardEvent): void;
+  /** Empty canvas: clear the selection and close the panel. */
+  onClear(): void;
+  /** A collapse hid the selected node: select the collapsing parent with the panel closed. */
+  onSelectionHidden(parentId: string): void;
+  onFocusTree(id: string): void;
+  onOpenContents(id: string): void;
+  canDrag: boolean;
+  /** Verdict for dropping `dragId` on `targetId`. */
+  dropVerdict(dragId: string, targetId: string): DropVerdict;
+  onMoveProposal(dragId: string, targetId: string): void;
+  /** Alternative body (List or Dependencies view); the tree canvas is not mounted while it shows. */
+  alternate?: ReactNode;
   header: ReactNode;
   footer: ReactNode;
   panel: ReactNode;
   panelOpen: boolean;
-  panelWidth: number;
-  onPanelWidth(width: number): void;
+  panelTab?: string;
   onEscape(): boolean;
   onPaint?: () => void;
   paintBusy?: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
 };
 
-type Layout = {
-  nodes: Node[];
-  edges: Edge[];
-  signature: string;
-  /** Files and proxies: a denser canvas that may fit below 0.85 so nothing hides beside the panel. */
-  interior: boolean;
+type Camera = Viewport;
+const cameraKey = (pid: string, root: string) => `boof:painter:camera:${pid}:${root}`;
+const readCamera = (pid: string, root: string): Camera | null => {
+  try {
+    const raw = window.sessionStorage.getItem(cameraKey(pid, root));
+    const value = raw ? (JSON.parse(raw) as Camera) : null;
+    return value && [value.x, value.y, value.zoom].every((n) => Number.isFinite(n)) ? value : null;
+  } catch {
+    return null;
+  }
+};
+const writeCamera = (pid: string, root: string, camera: Camera) => {
+  try {
+    window.sessionStorage.setItem(cameraKey(pid, root), JSON.stringify(camera));
+  } catch {
+    /* the camera stays in memory only */
+  }
 };
 
-/** Roughly the canvas shape beside the panel; wide chains fold into bands to match it. */
-const CANVAS_ASPECT = 1.7;
-
-function readSaved(pid: string, scope: string, ids: readonly string[]) {
-  const saved = new Map<string, Point>();
-  try {
-    for (const id of ids) {
-      const raw = window.sessionStorage.getItem(nodeKey(pid, scope, id));
-      if (raw) saved.set(id, JSON.parse(raw) as Point);
-    }
-  } catch {
-    /* no storage: positions simply are not remembered */
-  }
-  return saved;
-}
-
-/** y on a polyline at a given x (the first crossing), for placing a label inside a rank gap. */
-function yAt(points: readonly Point[], x: number): number {
-  for (let i = 0; i + 1 < points.length; i++) {
-    const a = points[i]!;
-    const b = points[i + 1]!;
-    if ((a.x <= x && x <= b.x) || (b.x <= x && x <= a.x)) {
-      if (a.x === b.x) return (a.y + b.y) / 2;
-      return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
-    }
-  }
-  return points[Math.floor(points.length / 2)]?.y ?? 0;
-}
-
-/** `3 imports` when every relation is an import, otherwise `3 relations` (calls, types, resources). */
-export function bundleLabel(bundle: { relationCount: number; channels?: Record<string, number> }) {
-  const kinds = Object.keys(bundle.channels ?? {});
-  const onlyImports = kinds.length === 1 && kinds[0] === "import";
-  const n = bundle.relationCount;
-  return `${n} ${onlyImports ? (n === 1 ? "import" : "imports") : n === 1 ? "relation" : "relations"}`;
-}
-
-export function buildLayout(
-  pid: string,
-  scope: string,
-  projection: ModuleProjection,
-  density: string,
-  overlay: Overlay = EMPTY_OVERLAY,
-): Layout {
-  const items: LayoutNode[] = [
-    ...projection.cards.map((card) => ({ id: card.id, kind: card.kind })),
-    ...projection.boundaries.map((boundary) => ({ id: boundary.id, kind: boundary.kind })),
-  ];
-  const saved = readSaved(
-    pid,
-    scope,
-    items.map((item) => item.id),
-  );
-  const interior = projection.cards.some((card) => card.kind === "file");
-  const rankSep = interior ? COMPACT_RANK_SEP : RANK_SEP;
-  const { positions, routes } = layoutModules(
-    items,
-    projection.bundles.map((bundle) => ({
-      id: bundle.id,
-      fromId: bundle.fromId,
-      toId: bundle.toId,
-    })),
-    saved,
-    rankSep,
-    CANVAS_ASPECT,
-  );
-  const kindOf = new Map(items.map((item) => [item.id, item.kind]));
-  // Label anchors: the middle of the first rank gap after the source, spread so none collide.
-  const anchors = projection.bundles.map((bundle) => {
-    const from = positions.get(bundle.fromId);
-    const to = positions.get(bundle.toId);
-    const fromSize = sizeOf(kindOf.get(bundle.fromId) ?? "module");
-    const toSize = sizeOf(kindOf.get(bundle.toId) ?? "module");
-    if (!from || !to) return { bundle, x: 0, y: 0 };
-    const startX = from.x + fromSize.width;
-    const startY = from.y + fromSize.height / 2;
-    const endX = to.x;
-    const endY = to.y + toSize.height / 2;
-    const route = routes.get(`${bundle.fromId}\0${bundle.toId}`);
-    const moved = saved.has(bundle.fromId) || saved.has(bundle.toId);
-    if (!route && !moved && endX > 0) {
-      // A long arrow that wraps to another band: keep its label in the free gap beside the source.
-      return { bundle, x: startX + rankSep / 2, y: startY };
-    }
-    if (!route || moved || endX <= startX) {
-      return { bundle, x: (startX + endX) / 2, y: (startY + endY) / 2 };
-    }
-    const x = startX + Math.min(rankSep / 2, (endX - startX) / 2);
-    return { bundle, x, y: yAt([{ x: startX, y: startY }, ...route.slice(1)], x) };
-  });
-  const bounds = layoutBounds(items, positions);
-  // Ghost modules sit below the observed cards; an outside draft endpoint sits beside them (right
-  // for a destination, left for a source), so adding a draft never moves an observed card.
-  const ghostPositions = new Map<string, Point>();
-  let below = 0;
-  const beside = { left: 0, right: 0 };
-  for (const ghost of overlay.ghosts) {
-    if (ghost.outside) {
-      const side = ghost.side ?? "right";
-      const index = beside[side]++;
-      ghostPositions.set(ghost.id, {
-        x: side === "right" ? bounds.x + bounds.width + rankSep : bounds.x - BOUNDARY_W - rankSep,
-        y: bounds.y + index * (BOUNDARY_H + 40),
-      });
-    } else
-      ghostPositions.set(ghost.id, {
-        x: bounds.x + below++ * (232 + 32),
-        y: bounds.y + bounds.height + 56,
-      });
-  }
-  for (const anchor of anchors) {
-    anchor.y = Math.min(bounds.y + bounds.height - 14, Math.max(bounds.y + 14, anchor.y));
-  }
-  const byColumn = new Map<number, typeof anchors>();
-  for (const anchor of anchors) {
-    const column = Math.round(anchor.x / 8);
-    byColumn.set(column, [...(byColumn.get(column) ?? []), anchor]);
-  }
-  for (const column of byColumn.values()) {
-    column.sort((a, b) => a.y - b.y || a.bundle.id.localeCompare(b.bundle.id));
-    for (let i = 1; i < column.length; i++)
-      if (column[i]!.y - column[i - 1]!.y < 30) column[i]!.y = column[i - 1]!.y + 30;
-  }
-  const label = (id: string) =>
-    overlay.ghosts.find((ghost) => ghost.id === id)?.label ??
-    projection.cards.find((card) => card.id === id)?.label ??
-    projection.boundaries.find((boundary) => boundary.id === id)?.label ??
-    id;
-  const nodes: Node[] = [
-    ...projection.cards.map((card): Node => {
-      const point = positions.get(card.id)!;
-      return {
-        id: card.id,
-        type: card.kind === "file" ? "file" : "module",
-        position: point,
-        data: {} as Record<string, unknown>,
-        width: sizeOf(card.kind).width,
-        height: sizeOf(card.kind).height,
-        draggable: true,
-      };
-    }),
-    ...projection.boundaries.map((boundary): Node => ({
-      id: boundary.id,
-      type: "boundary",
-      position: positions.get(boundary.id)!,
-      data: {} as Record<string, unknown>,
-      width: BOUNDARY_W,
-      height: BOUNDARY_H,
-      draggable: true,
-    })),
-    ...overlay.ghosts.map((ghost): Node => ({
-      id: ghost.id,
-      type: "ghost",
-      position: readSaved(pid, scope, [ghost.id]).get(ghost.id) ?? ghostPositions.get(ghost.id)!,
-      data: {} as Record<string, unknown>,
-      width: ghost.outside ? BOUNDARY_W : 232,
-      height: ghost.outside ? BOUNDARY_H : 120,
-      draggable: true,
-    })),
-  ];
-  const edges: Edge[] = anchors.map(({ bundle, x, y }) => {
-    const route = routes.get(`${bundle.fromId}\0${bundle.toId}`);
-    const moved = saved.has(bundle.fromId) || saved.has(bundle.toId);
-    return {
-      id: bundle.id,
-      source: bundle.fromId,
-      target: bundle.toId,
-      type: "bundle",
-      markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-      data: {
-        bundleId: bundle.id,
-        fromLabel: label(bundle.fromId),
-        toLabel: label(bundle.toId),
-        label: bundleLabel(bundle),
-        compact: interior,
-        route: !moved && route && route.length > 3 ? route.slice(1, -1) : undefined,
-        labelAt: { x, y },
-        highlighted: false,
-        dimmed: false,
-        openDetails: () => undefined,
-      } satisfies BundleEdgeData,
-    };
-  });
-  const proposed: Edge[] = overlay.arrows.map((arrow) => ({
-    id: arrow.id,
-    source: arrow.fromNode,
-    target: arrow.toNode,
-    type: "proposed",
-    markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-    data: {
-      kind: arrow.kind,
-      count: arrow.count,
-      fromLabel: label(arrow.fromNode),
-      toLabel: label(arrow.toNode),
-      open: () => undefined,
-    } satisfies ProposedEdgeData,
-  }));
-  return {
-    nodes,
-    edges: [...edges, ...proposed],
-    interior,
-    signature: `${scope}|${density}|${items.map((i) => i.id).join(",")}|${projection.bundles
-      .map((b) => b.id)
-      .join(",")}|g:${overlay.ghosts.map((g) => g.id).join(",")}`,
-  };
-}
+type Message = { id: string; kind: "limit" | "error"; text: string };
 
 export function PainterWorkspace(props: WorkspaceProps) {
-  const {
-    pid,
-    scope,
-    projection,
-    selectedIds,
-    statusFor,
-    actions,
-    openBoundary,
-    openBundle,
-    density,
-    overlay = EMPTY_OVERLAY,
-    openDraft,
-  } = props;
-  const flow = useRef<ReactFlowInstance | null>(null);
-  const cameras = useRef(new Map<string, Viewport>());
-  const fitted = useRef("");
-  const [arrangeRev, setArrangeRev] = useState(0);
-  useEffect(() => {
-    const listener = () => {
-      fitted.current = "";
-      setArrangeRev((value) => value + 1);
-    };
-    window.addEventListener("painter-arrange", listener);
-    return () => window.removeEventListener("painter-arrange", listener);
-  }, []);
-  const layout = useMemo(
-    () => (projection ? buildLayout(pid, scope, projection, density, overlay) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [density, overlay, pid, projection, scope, arrangeRev],
-  );
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const { pid, rootId, tree, selectedId, statusFor } = props;
+  const flow = useRef<ReactFlowInstance<Node, Edge> | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
-
-  const selection = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const highlightedBundles = useMemo(() => {
-    const ids = new Set<string>();
-    if (!projection || !selection.size) return ids;
-    for (const bundle of projection.bundles)
-      if (selection.has(bundle.fromId) || selection.has(bundle.toId)) ids.add(bundle.id);
-    return ids;
-  }, [projection, selection]);
-
-  // Nodes keep dragged positions across data refreshes in this scope; data (status, selection) is
-  // rebuilt without any relayout or camera change.
-  useEffect(() => {
-    if (!layout || !projection) return;
-    setNodes((previous) => {
-      const moved = new Map(previous.map((node) => [node.id, node.position]));
-      const sameLayout = fitted.current === layout.signature;
-      return layout.nodes.map((node) => {
-        const card = projection.cards.find((item) => item.id === node.id);
-        const boundary = projection.boundaries.find((item) => item.id === node.id);
-        const ghost = overlay.ghosts.find((item) => item.id === node.id);
-        const status = card ? statusFor(card.id) : { label: "", state: "none" };
-        const data = ghost
-          ? ({ ghost, open: () => openDraft?.() } satisfies GhostNodeData)
-          : card
-            ? ({
-                card,
-                statusLabel: status.label,
-                statusState: status.state,
-                selected: selection.has(card.id),
-                dimmed:
-                  selection.size > 0 &&
-                  !selection.has(card.id) &&
-                  !highlightedBundlesTouch(card.id),
-                actions,
-                mark: overlay.marks.get(card.id),
-              } satisfies ModuleNodeData)
-            : ({
-                boundary: boundary!,
-                selected: selection.has(node.id),
-                dimmed: false,
-                open: openBoundary,
-              } satisfies BoundaryNodeData);
-        return {
-          ...node,
-          position: sameLayout ? (moved.get(node.id) ?? node.position) : node.position,
-          data,
-        };
-      });
-    });
-    function highlightedBundlesTouch(id: string) {
-      return projection!.bundles.some(
-        (bundle) =>
-          highlightedBundles.has(bundle.id) && (bundle.fromId === id || bundle.toId === id),
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    layout,
-    projection,
-    selection,
-    highlightedBundles,
-    actions,
-    openBoundary,
-    statusFor,
-    overlay,
-  ]);
-
-  const edges = useMemo<Edge[]>(
-    () =>
-      (layout?.edges ?? []).map((edge) => {
-        if (edge.type === "proposed")
-          return {
-            ...edge,
-            data: { ...(edge.data as ProposedEdgeData), open: () => openDraft?.() },
-          };
-        const bundle = projection?.bundles.find((item) => item.id === edge.id);
-        const data = edge.data as BundleEdgeData;
-        const state = bundle ? summaryStatus(bundle.taskSummary) : undefined;
-        return {
-          ...edge,
-          data: {
-            ...data,
-            status: state && state.state !== "none" ? state.label : undefined,
-            highlighted: highlightedBundles.has(edge.id),
-            dimmed: selection.size > 0 && !highlightedBundles.has(edge.id),
-            openDetails: () => bundle && openBundle(bundle.id, bundle.fromId, bundle.toId),
-          } satisfies BundleEdgeData,
-        };
-      }),
-    [highlightedBundles, layout, openBundle, openDraft, projection, selection.size],
-  );
-
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
-    setNodes((current) => applyNodeChanges(changes, current));
-  }, []);
-
-  // Fit once per canvas (restoring a camera the owner moved by hand); status badges never refit.
-  // Resizing the canvas (opening the panel, a new window size) refits unless the owner panned.
   const [flowReady, setFlowReady] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [focusId, setFocusId] = useState<string>(rootId);
   const [showMinimap, setShowMinimap] = useState(false);
-  const [textBoost, setTextBoost] = useState(1);
-  const userMoved = useRef(false);
-  const layoutRef = useRef(layout);
-  layoutRef.current = layout;
-  const applyFit = useCallback(() => {
+  const anchor = useRef<string | null>(null);
+
+  // Visible nodes (real ones from the tree, then draft placeholders within the 64-node budget).
+  const { nodes, childrenOf } = useMemo(() => {
+    const real = new Map(tree.nodes.map((node) => [node.id, node]));
+    const kids = new Map<string, string[]>();
+    for (const [parent, ids] of tree.childrenOf) kids.set(parent, [...ids]);
+    const extra = new Map<string, TreeNode>();
+    let budget = MAX_NODES - tree.nodes.length;
+    for (const [parent, list] of props.ghosts ?? []) {
+      const parentNode = real.get(parent);
+      if (!parentNode || !(parent === rootId || parentNode.expanded)) continue;
+      for (const ghost of list) {
+        if (budget <= 0 || real.has(ghost.id) || extra.has(ghost.id)) continue;
+        budget -= 1;
+        kids.set(parent, [...(kids.get(parent) ?? []), ghost.id]);
+        extra.set(ghost.id, {
+          id: ghost.id,
+          parentId: parent,
+          depth: parentNode.depth + 1,
+          kind: "ghost",
+          label: ghost.label,
+          fileCount: ghost.fileCount,
+          expandable: false,
+          expanded: false,
+          posInSet: 0,
+          setSize: 0,
+        });
+      }
+    }
+    return { nodes: new Map([...real, ...extra]), childrenOf: kids };
+  }, [props.ghosts, rootId, tree.childrenOf, tree.nodes]);
+
+  const layout = useMemo<TreeLayout | null>(() => {
+    if (!tree.ready) return null;
+    try {
+      return layoutTree(rootId, (id) => childrenOf.get(id));
+    } catch {
+      return null;
+    }
+  }, [childrenOf, rootId, tree.ready]);
+  const signature = layout ? layout.order.join("\0") : "";
+
+  // Accessibility positions among the visible siblings.
+  const positions = useMemo(() => {
+    const out = new Map<string, { pos: number; size: number }>();
+    for (const ids of childrenOf.values())
+      ids.forEach((id, index) => out.set(id, { pos: index + 1, size: ids.length }));
+    return out;
+  }, [childrenOf]);
+
+  // --- camera ---------------------------------------------------------------------------------
+  const fitted = useRef("");
+  const previous = useRef<TreeLayout | null>(null);
+  const fit = useCallback(() => {
     const instance = flow.current;
-    const current = layoutRef.current;
-    if (!instance || !current) return Promise.resolve();
-    return Promise.resolve(
-      instance.fitView({ padding: 0.05, minZoom: MIN_FIT_ZOOM, maxZoom: 1, duration: 0 }),
-    ).then(() => {
-      const zoom = instance.getViewport().zoom;
-      // Text in interior cards grows as the canvas shrinks, so it stays about 12 px on screen.
-      setTextBoost(Math.min(1.75, Math.max(1, 1 / zoom)));
-      const box = canvasRef.current?.getBoundingClientRect();
-      const content = layoutBounds(
-        current.nodes.map((node) => ({
-          id: node.id,
-          kind: node.type === "file" ? "file" : node.type === "boundary" ? "boundary" : "module",
-        })),
-        new Map(current.nodes.map((node) => [node.id, node.position])),
-      );
-      setShowMinimap(
-        Boolean(box) && (content.width * zoom > box!.width || content.height * zoom > box!.height),
-      );
-    });
-  }, []);
-  useEffect(() => {
-    if (!layout || !flowReady || !flow.current || fitted.current === layout.signature) return;
-    const present = new Set(nodes.map((node) => node.id));
-    if (nodes.length !== layout.nodes.length || !layout.nodes.every((node) => present.has(node.id)))
+    const box = canvasRef.current?.getBoundingClientRect();
+    if (!instance || !layout || !box) return;
+    const view = fitViewport(layout.bounds, { width: box.width, height: box.height });
+    void instance.setViewport(view, { duration: 0 });
+    writeCamera(pid, rootId, view);
+  }, [layout, pid, rootId]);
+
+  useLayoutEffect(() => {
+    const instance = flow.current;
+    if (!instance || !layout || !flowReady) return;
+    const key = `${pid}\0${rootId}`;
+    if (fitted.current !== key) {
+      fitted.current = key;
+      previous.current = layout;
+      const saved = readCamera(pid, rootId);
+      if (saved) void instance.setViewport(saved, { duration: 0 });
+      else fit();
       return;
-    fitted.current = layout.signature;
-    userMoved.current = false;
-    const saved = cameras.current.get(layout.signature);
-    const instance = flow.current;
-    const frame = requestAnimationFrame(() => {
-      if (saved) {
-        userMoved.current = true;
-        void instance.setViewport(saved);
-      } else void applyFit();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [applyFit, flowReady, layout, nodes]);
+    }
+    // A relayout (expansion, collapse, data change): keep the trigger where it was on screen.
+    const before = previous.current;
+    previous.current = layout;
+    const id = anchor.current;
+    if (!before || !id) return;
+    const was = before.nodes.get(id);
+    const now = layout.nodes.get(id);
+    if (!was || !now || (was.x === now.x && was.y === now.y)) return;
+    anchor.current = null;
+    const view = compensate(instance.getViewport(), was, now);
+    void instance.setViewport(view, { duration: 0 });
+    writeCamera(pid, rootId, view);
+  }, [fit, flowReady, layout, pid, rootId]);
 
+  // The minimap only appears when the tree is larger than the canvas.
   useEffect(() => {
-    const element = canvasRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let width = element.clientWidth;
-    let height = element.clientHeight;
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth === width && element.clientHeight === height) return;
-      width = element.clientWidth;
-      height = element.clientHeight;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (
-          userMoved.current ||
-          !layoutRef.current ||
-          fitted.current !== layoutRef.current.signature
-        )
-          return;
-        void applyFit();
-      }, 120);
-    });
-    observer.observe(element);
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, [applyFit]);
+    const instance = flow.current;
+    const box = canvasRef.current?.getBoundingClientRect();
+    if (!instance || !layout || !box) return;
+    const zoom = instance.getViewport().zoom;
+    setShowMinimap(
+      layout.bounds.width * zoom > box.width || layout.bounds.height * zoom > box.height,
+    );
+  }, [flowReady, layout]);
 
-  const rememberPosition = useCallback(
-    (_: unknown, node: Node) => {
-      try {
-        window.sessionStorage.setItem(nodeKey(pid, scope, node.id), JSON.stringify(node.position));
-      } catch {
-        /* position stays in memory only */
+  const panToReveal = useCallback(
+    (id: string) => {
+      const instance = flow.current;
+      const placed = layout?.nodes.get(id);
+      const box = canvasRef.current?.getBoundingClientRect();
+      if (!instance || !placed || !box) return;
+      const view = instance.getViewport();
+      const left = view.x + placed.x * view.zoom;
+      const right = left + NODE_W * view.zoom;
+      const top = view.y + placed.y * view.zoom;
+      const bottom = top + NODE_H * view.zoom;
+      let dx = 0;
+      let dy = 0;
+      if (left < FIT_PADDING) dx = FIT_PADDING - left;
+      else if (right > box.width - FIT_PADDING) dx = box.width - FIT_PADDING - right;
+      if (top < FIT_PADDING) dy = FIT_PADDING - top;
+      else if (bottom > box.height - FIT_PADDING) dy = box.height - FIT_PADDING - bottom;
+      if (dx || dy) {
+        const next = { ...view, x: view.x + dx, y: view.y + dy };
+        void instance.setViewport(next, { duration: 0 });
+        writeCamera(pid, rootId, next);
       }
     },
-    [pid, scope],
+    [layout, pid, rootId],
   );
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && props.onEscape()) event.stopPropagation();
+  // --- focus (roving) -------------------------------------------------------------------------
+  const focusNode = useCallback(
+    (id: string) => {
+      setFocusId(id);
+      panToReveal(id);
+      const focus = () => {
+        const element = canvasRef.current?.querySelector<HTMLElement>(
+          `[data-tree-id="${CSS.escape(id)}"]`,
+        );
+        element?.focus({ preventScroll: true });
+        return Boolean(element);
+      };
+      // A visible node takes focus at once (fast key repeat must not outrun it).
+      if (!focus()) requestAnimationFrame(focus);
+    },
+    [panToReveal],
+  );
+  useEffect(() => {
+    if (layout && !layout.nodes.has(focusId))
+      setFocusId(selectedId && layout.nodes.has(selectedId) ? selectedId : rootId);
+  }, [focusId, layout, rootId, selectedId]);
+
+  // --- expansion ------------------------------------------------------------------------------
+  const toggle = useCallback(
+    async (id: string) => {
+      setMessage(null);
+      const node = nodes.get(id);
+      if (!node) return;
+      anchor.current = id;
+      if (node.expanded && selectedId && selectedId !== id) {
+        // Collapsing must not leave a hidden selection behind.
+        let walk = nodes.get(selectedId)?.parentId;
+        while (walk) {
+          if (walk === id) {
+            props.onSelectionHidden(id);
+            setFocusId(id);
+            break;
+          }
+          walk = nodes.get(walk)?.parentId;
+        }
+      }
+      const result = await tree.toggle(id);
+      if (!result.ok)
+        setMessage({
+          id,
+          kind: result.reason === "error" ? "error" : "limit",
+          text:
+            result.reason === "error" ? result.message : "Focus this branch to see its children",
+        });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nodes, props.onSelectionHidden, selectedId, tree.toggle],
+  );
+  // A newer tree (reload, other source) forgets a stale message.
+  useEffect(() => {
+    if (message && !nodes.has(message.id)) setMessage(null);
+  }, [message, nodes]);
+
+  // --- drag proposal --------------------------------------------------------------------------
+  const [drag, setDrag] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    target?: string;
+    verdict?: DropVerdict;
+  } | null>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const hit = (event: PointerEvent, id: string) => {
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const target = element.closest<HTMLElement>("[data-tree-id]")?.dataset.treeId;
+      if (target && target !== id) return target;
+    }
+    return undefined;
+  };
+  const dragActions: Pick<TreeActions, "dragStart" | "dragMove" | "dragEnd"> = {
+    dragStart: (id, event) => setDrag({ id, x: event.clientX, y: event.clientY }),
+    dragMove: (event) => {
+      const current = dragRef.current;
+      if (!current) return;
+      const target = hit(event, current.id);
+      setDrag({
+        ...current,
+        x: event.clientX,
+        y: event.clientY,
+        target,
+        verdict: target ? props.dropVerdict(current.id, target) : undefined,
+      });
+    },
+    dragEnd: (event) => {
+      const current = dragRef.current;
+      setDrag(null);
+      if (!current) return;
+      const target = hit(event, current.id);
+      // Cancelled (Escape) or invalid drops change nothing: the observed tree never moved.
+      if (target && props.dropVerdict(current.id, target) === "valid")
+        props.onMoveProposal(current.id, target);
+    },
   };
 
-  const empty = !projection || projection.cards.length === 0;
+  const actions = useMemo<TreeActions>(
+    () => ({
+      toggle: (id) => void toggle(id),
+      select: (id, event) => {
+        setFocusId(id);
+        props.onSelect(id, event);
+      },
+      openDraft: () => props.openDraft?.(),
+      ...dragActions,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toggle, props.onSelect, props.openDraft, props.dropVerdict, props.onMoveProposal],
+  );
+
+  // --- React Flow nodes -----------------------------------------------------------------------
+  const flowNodes = useMemo<Node[]>(() => {
+    if (!layout) return [];
+    return layout.order.map((id) => {
+      const placed = layout.nodes.get(id)!;
+      const node = nodes.get(id)!;
+      const status = node.kind === "ghost" ? { label: "", state: "none" } : statusFor(id);
+      const pos = positions.get(id);
+      const shown = pos ? { ...node, posInSet: pos.pos, setSize: pos.size } : node;
+      const failed = message?.id === id;
+      return {
+        id,
+        type: "tree",
+        position: { x: placed.x, y: placed.y },
+        width: NODE_W,
+        height: NODE_H,
+        draggable: false,
+        selectable: false,
+        focusable: false,
+        connectable: false,
+        style: { pointerEvents: "all" as const },
+        zIndex: failed ? 1000 : undefined,
+        data: {
+          node: shown,
+          statusState: status.state,
+          statusLabel: status.label,
+          selected: selectedId === id || Boolean(props.editIds?.has(id)),
+          tabbable: focusId === id,
+          related: props.related?.get(id),
+          mark: props.marks?.get(id),
+          dropState:
+            drag?.target === id ? (drag.verdict === "valid" ? "valid" : "invalid") : undefined,
+          draggable: props.canDrag && (node.kind === "module" || node.kind === "file"),
+          message: failed
+            ? {
+                text: message!.text,
+                focus: () => {
+                  setMessage(null);
+                  props.onFocusTree(id);
+                },
+                contents: () => {
+                  setMessage(null);
+                  props.onOpenContents(id);
+                },
+                dismiss: () => setMessage(null),
+                retry:
+                  message!.kind === "error"
+                    ? () => {
+                        setMessage(null);
+                        void tree.retry(id);
+                      }
+                    : undefined,
+              }
+            : undefined,
+          actions,
+        },
+      } satisfies Node;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    actions,
+    drag,
+    focusId,
+    layout,
+    message,
+    nodes,
+    positions,
+    props.canDrag,
+    props.editIds,
+    props.marks,
+    props.related,
+    selectedId,
+    statusFor,
+  ]);
+
+  // --- keyboard (single roving tree focus, visible preorder) ----------------------------------
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      if (dragRef.current) {
+        setDrag(null);
+        event.stopPropagation();
+        return;
+      }
+      if (message) {
+        setMessage(null);
+        event.stopPropagation();
+        return;
+      }
+      if (props.onEscape()) event.stopPropagation();
+      return;
+    }
+    const target = event.target as HTMLElement;
+    const item = target.closest<HTMLElement>('[role="treeitem"]');
+    if (!layout || !item || target !== item) return;
+    const id = item.dataset.treeId!;
+    const order = layout.order;
+    const index = order.indexOf(id);
+    const node = nodes.get(id)!;
+    const go = (next: string | undefined) => {
+      if (next) focusNode(next);
+      event.preventDefault();
+    };
+    switch (event.key) {
+      case "ArrowDown":
+        return go(order[index + 1]);
+      case "ArrowUp":
+        return go(order[index - 1]);
+      case "Home":
+        return go(order[0]);
+      case "End":
+        return go(order[order.length - 1]);
+      case "ArrowRight":
+        event.preventDefault();
+        if (node.expandable && !node.expanded) void toggle(id);
+        else if (node.expanded) go(childrenOf.get(id)?.[0]);
+        return;
+      case "ArrowLeft":
+        event.preventDefault();
+        if (node.expandable && node.expanded) void toggle(id);
+        else if (node.parentId) go(node.parentId);
+        return;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        props.onSelect(id, event);
+        return;
+      default:
+    }
+  };
+
+  // Focus can fall to the page when the control that held it disappears; Escape still closes.
+  const onEscapeRef = useRef(props.onEscape);
+  onEscapeRef.current = props.onEscape;
+  useEffect(() => {
+    const listener = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target !== document.body && event.target !== document.documentElement) return;
+      onEscapeRef.current();
+    };
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
+
+  const empty = tree.ready && tree.nodes.length <= 1 && !(props.ghosts?.size ?? 0);
+  const showTree = !props.alternate;
   return (
     <div
       data-testid="painter-workspace"
@@ -587,12 +555,9 @@ export function PainterWorkspace(props: WorkspaceProps) {
         <div
           ref={canvasRef}
           data-testid="painter-canvas"
-          className="group/canvas relative min-h-0 min-w-0 flex-1"
-          data-dense={textBoost > 1.15 ? "true" : "false"}
-          style={{
-            ["--painter-text" as string]: textBoost,
-            ["--painter-card-text" as string]: Math.min(1.2, textBoost),
-          }}
+          data-tree-nodes={layout?.order.length ?? 0}
+          data-tree-root={rootId}
+          className="relative min-h-0 min-w-0 flex-1"
           aria-busy={props.loading}
         >
           {props.phase && <ProgressPlaceholder phase={props.phase} />}
@@ -629,59 +594,78 @@ export function PainterWorkspace(props: WorkspaceProps) {
               {props.error}
             </p>
           )}
-          {projection && empty && (
-            <p role="status" className="absolute left-4 top-3 z-10 m-0 text-ink-muted">
+          {showTree && empty && props.hasPublication && (
+            <p role="status" className="absolute bottom-3 left-14 z-10 m-0 text-ink-muted">
               Nothing to show here yet.
             </p>
           )}
-          {projection && props.panelTab === "browse" && (
-            <p
-              data-testid="painter-node-count"
-              className="pointer-events-none absolute left-3 top-3 z-10 m-0 rounded-md border border-line bg-surface px-2 py-1 text-[13px] text-ink-muted"
-            >
-              {projection.cards.length + projection.boundaries.length} nodes on this map
-              {projection.boundaries.length > 0
-                ? ` (${projection.cards.length} here, ${projection.boundaries.length} outside)`
-                : ""}
-              . The Files list shows every file.
-            </p>
+          {props.alternate}
+          {showTree && (
+            <div role="tree" aria-label="Project containment tree" className="h-full w-full">
+              <ReactFlow
+                nodes={flowNodes}
+                edges={noEdges}
+                nodeTypes={nodeTypes}
+                onInit={(instance) => {
+                  flow.current = instance;
+                  setFlowReady(true);
+                }}
+                onMoveEnd={(event, viewport) => {
+                  if (event) writeCamera(pid, rootId, viewport);
+                }}
+                onPaneClick={() => {
+                  setMessage(null);
+                  props.onClear();
+                }}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                elementsSelectable={false}
+                nodesFocusable={false}
+                edgesFocusable={false}
+                disableKeyboardA11y
+                selectionKeyCode={null}
+                deleteKeyCode={null}
+                zoomOnDoubleClick={false}
+                minZoom={MIN_ZOOM}
+                maxZoom={MAX_ZOOM}
+                proOptions={{ hideAttribution: true }}
+                aria-label="Containment tree canvas"
+              >
+                <Background gap={24} />
+                {layout && <ContainmentLayer branches={layout.branches} />}
+                <Controls
+                  showInteractive={false}
+                  showFitView={false}
+                  position="bottom-left"
+                  className="[&_button]:!border-line [&_button]:!bg-surface [&_button]:!text-ink [&_svg]:!fill-current"
+                >
+                  <ControlButton data-testid="painter-fit" aria-label="Reset view" onClick={fit}>
+                    <span aria-hidden="true">⤢</span>
+                  </ControlButton>
+                </Controls>
+                {showMinimap && (
+                  <MiniMap
+                    pannable
+                    zoomable
+                    position="bottom-right"
+                    style={{ width: 132, height: 84 }}
+                    nodeStrokeWidth={3}
+                    ariaLabel="Map overview"
+                  />
+                )}
+              </ReactFlow>
+            </div>
           )}
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            onNodesChange={onNodesChange}
-            onNodeDragStop={rememberPosition}
-            onInit={(instance) => {
-              flow.current = instance;
-              setFlowReady(true);
-            }}
-            onMoveEnd={(event, viewport) => {
-              if (!event || !layout) return;
-              userMoved.current = true;
-              cameras.current.set(layout.signature, viewport);
-            }}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            minZoom={0.25}
-            maxZoom={1.6}
-            proOptions={{ hideAttribution: true }}
-            aria-label="Project relationship map"
-          >
-            <Background gap={24} />
-            <Controls showInteractive={false} position="bottom-left" />
-            {showMinimap && (
-              <MiniMap
-                pannable
-                zoomable
-                position="bottom-right"
-                style={{ width: 132, height: 84 }}
-                nodeStrokeWidth={3}
-                ariaLabel="Map overview"
-              />
-            )}
-          </ReactFlow>
+          {drag && (
+            <div
+              data-testid="painter-drag-ghost"
+              aria-hidden="true"
+              className="pointer-events-none fixed z-50 rounded-lg border border-accent-brand bg-surface px-3 py-2 text-[14px] opacity-90 shadow-lg"
+              style={{ left: drag.x + 12, top: drag.y + 12, width: NODE_W }}
+            >
+              {nodes.get(drag.id)?.label}
+            </div>
+          )}
         </div>
         {props.panelOpen && props.panel}
       </div>

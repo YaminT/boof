@@ -16,8 +16,8 @@ export interface PainterContext {
   task?: string;
   file?: string;
   side?: "before" | "after";
-  view?: "systems" | "packages" | "services" | "files" | "list";
-  /** Module (section/group) whose canvas is open; absent means the project overview. */
+  view?: "systems" | "packages" | "services" | "files" | "list" | "tree" | "dependencies";
+  /** Displayed tree root (focus scope: a section or group); absent means the project root. */
   sec?: string;
   /** Right-panel tab; absent means the panel is closed. */
   panel?: PainterPanelTab;
@@ -160,7 +160,9 @@ export function parseRoute(path: string): Route | null {
         view === "packages" ||
         view === "services" ||
         view === "files" ||
-        view === "list"
+        view === "list" ||
+        view === "tree" ||
+        view === "dependencies"
       )
         context.view = view;
       return {

@@ -8,7 +8,7 @@ import {
   type ProcessLockOptions,
 } from "@boof/heart";
 import { PainterOwnerUnauthorized } from "./owner-store.js";
-import type { ProposedEndpoint, ScopeFile } from "./intent-scope.js";
+import type { ModuleMove, ProposedEndpoint, ScopeFile } from "./intent-scope.js";
 
 export const TASK_STATES = ["needs_input", "failed", "running", "queued", "draft", "done"] as const;
 export type TaskState = (typeof TASK_STATES)[number];
@@ -35,6 +35,8 @@ export interface TaskLink {
   files: TaskLinkFile[];
   relationIds: string[];
   proposedEndpoints: ProposedEndpoint[];
+  /** Reviewed parent/binding changes; reconciled only after a verified result and revision-checked owner update. */
+  moduleMoves?: ModuleMove[];
   reviewedScope: {
     digest: string;
     willChange: ScopeFile[];

@@ -1,3 +1,15 @@
+import {
+  dotState,
+  depthCounts,
+  expandPath,
+  expectCleanTree,
+  expectDot,
+  bundlePairs,
+  neighbours,
+  nodeOf,
+  selectNode,
+  treeNodes,
+} from "./tree-oracle.js";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { readdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -28,29 +40,16 @@ const FULL = [
   "tasks:write",
 ];
 
-const cards = (page: Page) => page.getByTestId("painter-module-card");
-const cardOf = (page: Page, name: string) =>
-  cards(page).filter({
-    has: page.getByTestId("painter-card-name").getByText(name, { exact: true }),
-  });
+const cards = treeNodes;
+const cardOf = nodeOf;
 const panel = (page: Page) => page.getByTestId("painter-panel");
 const tray = (page: Page) => page.getByTestId("painter-draft-count");
 
-async function bundlePairs(page: Page) {
-  return (
-    await page
-      .getByTestId("painter-bundle")
-      .evaluateAll((items) =>
-        items.map((item) => `${item.getAttribute("data-from")}>${item.getAttribute("data-to")}`),
-      )
-  ).sort();
-}
-
 async function paintIfNeeded(page: Page) {
   const paint = page.getByRole("button", { name: "Paint now" });
-  await expect(paint.or(cards(page).first())).toBeVisible({ timeout: 30_000 });
+  await expect(paint.or(treeNodes(page).first())).toBeVisible({ timeout: 30_000 });
   if (await paint.isVisible()) await paint.click();
-  await expect(cards(page).first()).toBeVisible({ timeout: 60_000 });
+  await expect(treeNodes(page).first()).toBeVisible({ timeout: 60_000 });
 }
 
 /** Never contact a model: any request to a provider or the console assistant fails the test. */
@@ -116,19 +115,19 @@ async function storeTransition(
 const gitStatus = (dir: string) =>
   execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }).trim();
 
+/** Checkout > Order > its three files, by the chevrons (the panel and selection are untouched). */
 async function openOrder(page: Page) {
-  await cardOf(page, "Checkout").getByTestId("painter-card-open").click();
-  await expect(cardOf(page, "Order")).toBeVisible();
-  await cardOf(page, "Order").getByTestId("painter-card-open").click();
-  await expect(page.getByTestId("painter-file-card")).toHaveCount(3);
+  await expandPath(page, ["Checkout", "Order"]);
+  await expect(page.locator('[data-tree-kind="file"]')).toHaveCount(3);
 }
 
+/** The project tree again: the displayed root is the project and its six modules are visible. */
 async function goOverview(page: Page) {
   const shop = page
     .getByRole("navigation", { name: "Map breadcrumb" })
     .getByRole("button", { name: "Shop", exact: true });
   if (await shop.count()) await shop.click();
-  await expect(cards(page)).toHaveCount(6);
+  await expect(page.locator('[data-tree-depth="1"]')).toHaveCount(6);
 }
 
 test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
@@ -164,10 +163,10 @@ test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
     await paintIfNeeded(page);
     const observed = await bundlePairs(page);
     expect(observed).toHaveLength(7);
-    await page.screenshot({ path: join(SHOTS, "ui3-overview.png") });
+    await page.screenshot({ path: join(SHOTS, "tree-draft-overview.png") });
     await openOrder(page);
-    await page.getByRole("button", { name: "Select place-order.ts" }).click();
-    await panel(page).getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("button", { name: "Select place-order.ts" }).dispatchEvent("click");
+    await panel(page).getByRole("button", { name: "Connect from selection", exact: true }).click();
     const form = panel(page).getByRole("region", { name: "Connect" });
     await expect(form).toBeVisible();
     await expect(form.getByLabel("Source", { exact: true })).toHaveValue(/^n_/);
@@ -177,28 +176,31 @@ test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
     await form.getByLabel("Purpose and instruction").fill(STALE);
     await form.getByLabel("Writable file", { exact: true }).selectOption({ label: TEST_PATH });
     await form.getByRole("button", { name: "Add writable file" }).click();
-    await page.screenshot({ path: join(SHOTS, "ui3-order-prompt.png") });
+    await page.screenshot({ path: join(SHOTS, "tree-draft-form.png") });
     await form.getByRole("button", { name: "Add to draft changes" }).click();
 
     // 2. A dotted Proposed arrow and the tray; no task; the observed graph is unchanged.
     await expect(tray(page)).toHaveText("Draft changes (1) · Not sent");
     await expect(page.getByTestId("painter-draft-tray").getByRole("status")).toHaveText("Saved");
-    await expect(page.getByTestId("painter-proposed-bundle")).toHaveCount(1);
-    await expect(page.getByTestId("painter-proposed-bundle")).toHaveText("Proposed");
-    await expect(page.getByTestId("painter-draft-endpoint")).toContainText("Catalog");
+    // The tree never draws a proposed dependency: the same 13 nodes, zero dependency paths.
+    await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+    await expect(page.getByTestId("painter-proposed-bundle")).toHaveCount(0);
+    expect((await expectCleanTree(page)).nodes).toBe(13);
     await page.waitForTimeout(800);
-    await page.screenshot({ path: join(SHOTS, "ui3-order-draft.png") });
+    await page.screenshot({ path: join(SHOTS, "tree-draft-proposed.png") });
     expect((await api("/tasks")).body.items ?? []).toHaveLength(0);
     await goOverview(page);
+    // Observed pairs are unchanged; the proposal is a separate, labelled row in Checkout's Uses.
     expect(await bundlePairs(page)).toEqual(observed);
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-files")).toHaveText("8 files");
-    const proposed = page.getByTestId("painter-proposed-bundle");
-    await expect(proposed).toHaveCount(1);
-    await expect(proposed).toHaveAttribute("data-from", "sec_shop_checkout");
-    await expect(proposed).toHaveAttribute("data-to", "sec_shop_catalog");
+    await expect(cardOf(page, "Checkout").getByTestId("painter-node-files")).toHaveText("8 files");
+    await selectNode(page, "Checkout");
+    const proposedRow = panel(page).getByTestId("painter-proposed-row");
+    await expect(proposedRow).toHaveCount(1);
+    await expect(proposedRow).toContainText("Proposed · Not sent");
+    await expect(proposedRow).toContainText("catalog.ts");
     await page.reload();
     await expect(tray(page)).toHaveText("Draft changes (1) · Not sent");
-    await expect(page.getByTestId("painter-proposed-bundle")).toHaveCount(1);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(0);
 
     // 3. Review: exactly two writable files; catalog.ts is context only; Remove then Undo restores.
     await page.getByTestId("painter-draft-tray").getByRole("button", { name: "Review" }).click();
@@ -220,7 +222,7 @@ test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
     await review.getByLabel("Task title").fill("Recheck prices before payment");
     await expect(review.getByTestId("draft-snapshot")).toContainText("owner revision");
     await page.waitForTimeout(1000);
-    await page.screenshot({ path: join(SHOTS, "ui3-draft-review.png") });
+    await page.screenshot({ path: join(SHOTS, "tree-draft-review.png") });
 
     // 4. One draft task; the replayed submit returns the same task.
     await review.getByRole("button", { name: "Create draft task" }).click();
@@ -250,51 +252,37 @@ test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
       expect(stored.body.prompt).toContain(heading);
     await goOverview(page);
     const origin = await page.evaluate(() => performance.timeOrigin);
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-status")).toHaveText(
-      "1 draft",
-      {
-        timeout: 30_000,
-      },
-    );
-    await expect(cardOf(page, "Catalog").getByTestId("painter-card-status")).toHaveText("1 draft");
-    await expect(cardOf(page, "Cart").getByTestId("painter-card-status")).toHaveText("No tasks");
+    await expectDot(page, "Checkout", "1 draft");
+    await expectDot(page, "Catalog", "1 draft");
+    await expectDot(page, "Cart", "No tasks");
+    // Task text appears only in Details; the dot never moves a node.
+    await selectNode(page, "Cart");
+    await expect(page.getByTestId("painter-details-tasks")).toHaveText("No tasks");
+    await selectNode(page, "Checkout");
+    await expect(page.getByTestId("painter-details-tasks")).toHaveText("1 draft");
     await page.getByRole("button", { name: "Close panel" }).click();
     await page.waitForTimeout(800);
-    await page.screenshot({ path: join(SHOTS, "ui3-overview-badge.png") });
+    await page.screenshot({ path: join(SHOTS, "tree-draft-dot.png") });
     await expect(page.getByTestId("painter-draft-tray")).toHaveCount(0);
 
     // 5. Queue it (runner off), then the store moves it to running and done: badges follow, no reload.
     const queued = await api(`/tasks/${taskId}/queue`, { method: "POST" });
     expect(queued.status, JSON.stringify(queued.body)).toBeLessThan(300);
     expect((await api(`/tasks/${taskId}`)).body.frontmatter.status).toBe("pending");
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-status")).toHaveText(
-      "1 queued",
-      {
-        timeout: 30_000,
-      },
-    );
+    await expectDot(page, "Checkout", "1 queued");
     const baseSha = makeTaskBranch(dir, taskId, await stalePriceResult(dir));
     await storeTransition(boof.root, taskId, "running", baseSha);
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-status")).toHaveText(
-      "1 running",
-      {
-        timeout: 30_000,
-      },
-    );
+    await expectDot(page, "Checkout", "1 running");
     await storeTransition(boof.root, taskId, "done");
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-status")).toHaveText(
-      "Done · Review",
-      { timeout: 30_000 },
-    );
-    await expect(cardOf(page, "Catalog").getByTestId("painter-card-status")).toHaveText(
-      "Done · Review",
-    );
+    await expectDot(page, "Checkout", "Done · Review");
+    await expectDot(page, "Catalog", "Done · Review");
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
     expect((await api("/tasks")).body.items).toHaveLength(1);
     expect(await bundlePairs(page)).toEqual(observed);
 
     // 6. Map changes: the verified comparison lists the two files and the new Checkout → Catalog import.
-    await cardOf(page, "Checkout").getByTestId("painter-card-status").click();
+    await selectNode(page, "Checkout");
+    await panel(page).getByRole("tab", { name: "Tasks" }).click();
     await expect(panel(page)).toContainText("Task branch · Not applied to checkout");
     await panel(page)
       .getByRole("button", { name: /^Map changes for / })
@@ -312,10 +300,10 @@ test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
     await expect(added.getByRole("button")).toHaveCount(2);
     for (const button of await added.getByRole("button").all()) await button.click();
     await expect(changes).toContainText("import · ../../catalog/catalog.js:quotePrice");
-    await page.screenshot({ path: join(SHOTS, "ui3-result.png") });
+    await page.screenshot({ path: join(SHOTS, "tree-draft-result.png") });
     await page.getByRole("button", { name: "Close panel" }).click();
     // The checkout still has 7 observed bundles.
-    await expect.poll(async () => (await bundlePairs(page)).length).toBe(7);
+    await expect.poll(async () => (await bundlePairs(page)).length, { timeout: 60_000 }).toBe(7);
 
     // 7. Applying the fixed result to the checkout and repainting yields the eighth bundle.
     applyToCheckout(dir, await stalePriceResult(dir));
@@ -323,12 +311,13 @@ test.describe("Painter Shop: edit, review, run, verify (design 7B)", () => {
     await panel(page).getByRole("button", { name: "Paint now" }).click();
     await page.getByRole("button", { name: "Close panel" }).click();
     await expect.poll(async () => (await bundlePairs(page)).length, { timeout: 60_000 }).toBe(8);
-    expect(await bundlePairs(page)).toContain("sec_shop_checkout>sec_shop_catalog");
-    await expect(cards(page)).toHaveCount(6);
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-files")).toHaveText("8 files");
-    await expect(cardOf(page, "Checkout").getByTestId("painter-card-links")).toContainText("Out 5");
-    await expect(cardOf(page, "Catalog").getByTestId("painter-card-links")).toContainText("In 2");
-    await expect(page.getByTestId("painter-proposed-bundle")).toHaveCount(0);
+    expect(await bundlePairs(page)).toContain("Checkout>Catalog");
+    await expect(page.locator('[data-tree-depth="1"]')).toHaveCount(6);
+    await expect(cardOf(page, "Checkout").getByTestId("painter-node-files")).toHaveText("8 files");
+    expect((await neighbours(page, "Checkout")).uses).toHaveLength(5);
+    expect((await neighbours(page, "Catalog")).usedBy).toHaveLength(2);
+    // The proposal is reconciled with the observed import, not counted twice.
+    await expect(panel(page).getByTestId("painter-proposed-row")).toHaveCount(0);
 
     const runner = await page.evaluate(async () => (await fetch("/api/v1/runner/status")).json());
     // Zero agent starts: the runner never turned on and nothing is running.
@@ -362,17 +351,17 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
   }) => {
     const page = await fresh(browser, boof, modelCalls);
     const dir = projectDirOf(boof, "shop");
-    await cardOf(page, "Cart").getByTestId("painter-card-details").click();
+    await selectNode(page, "Cart");
     const label = panel(page).getByRole("textbox", { name: /Rename display label/ });
     await label.fill("Basket");
     await panel(page).getByRole("button", { name: "Rename label" }).click();
     await expect(cardOf(page, "Basket")).toBeVisible();
     await page.reload();
-    await expect(cards(page)).toHaveCount(6);
+    await expect(page.locator('[data-tree-depth="1"]')).toHaveCount(6);
     const basket = cardOf(page, "Basket");
-    await expect(basket).toHaveAttribute("data-card-id", "sec_shop_cart");
-    await expect(basket.getByTestId("painter-card-files")).toHaveText("5 files");
-    await expect(basket.getByTestId("painter-card-status")).toHaveText("No tasks");
+    await expect(basket).toHaveAttribute("data-tree-id", "sec_shop_cart");
+    await expect(basket.getByTestId("painter-node-files")).toHaveText("5 files");
+    expect(await dotState(page, "Basket")).toBe("");
     await expect(page.getByTestId("painter-draft-tray")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -388,7 +377,7 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
       "data-draft-mark",
       "Rename → Shopping cart",
     );
-    await expect(cardOf(page, "Basket").getByTestId("painter-card-files")).toHaveText("5 files");
+    await expect(cardOf(page, "Basket").getByTestId("painter-node-files")).toHaveText("5 files");
     expect(gitStatus(dir)).toBe("");
     expect(((await apiOf(page)("/tasks")).body.items ?? []).length).toBe(0);
     await page.context().close();
@@ -408,17 +397,20 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
     await form.getByLabel("Purpose").fill("Accept returned orders");
     await expect(form.getByLabel("Proposed folder")).toHaveValue("src/returns");
     await form.getByRole("button", { name: "Add to draft changes" }).click();
-    await expect(cards(page)).toHaveCount(6);
-    const ghost = page.getByTestId("painter-ghost-card");
+    // A minimal dashed placeholder under the project root; the six observed modules are unchanged.
+    await expect(page.locator('[data-tree-kind="module"]')).toHaveCount(6);
+    const ghost = page.locator('[data-tree-kind="ghost"]');
     await expect(ghost).toHaveCount(1);
-    await expect(ghost.getByTestId("painter-ghost-files")).toHaveText("0 files · Draft");
+    await expect(ghost).toContainText("Returns");
+    await expect(ghost).toContainText("Proposed");
+    await expect((await expectCleanTree(page)).nodes).toBe(8);
     await page.getByTestId("painter-draft-tray").getByRole("button", { name: "Review" }).click();
     const review = panel(page).getByRole("region", { name: "Draft changes review" });
     await expect(review.getByRole("region", { name: "Will change" })).toContainText("src/returns");
     // Cancel restores exactly the six observed cards.
     await review.getByRole("button", { name: "Discard draft" }).click();
-    await expect(page.getByTestId("painter-ghost-card")).toHaveCount(0);
-    await expect(cards(page)).toHaveCount(6);
+    await expect(page.locator('[data-tree-kind="ghost"]')).toHaveCount(0);
+    await expect(page.locator('[data-tree-kind="module"]')).toHaveCount(6);
     await expect(page.getByTestId("painter-draft-tray")).toHaveCount(0);
 
     // The same draft can become a scoped task although there is no analyzer node for Returns.
@@ -449,7 +441,7 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
     expect(observed).toHaveLength(7);
 
     // Split Payments: gateway.ts + gateway.test.ts out → 3 + 2; the observed card stays at 5.
-    await cardOf(page, "Payments").getByTestId("painter-card-details").click();
+    await selectNode(page, "Payments");
     await panel(page).getByRole("button", { name: "Split", exact: true }).click();
     const split = panel(page).getByRole("region", { name: "Split module" });
     await split.getByLabel("src/payments/gateway.ts", { exact: true }).check();
@@ -458,10 +450,8 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
     await split.getByLabel("New module name").fill("Gateway");
     await split.getByLabel("Destination folder").fill("src/gateway");
     await split.getByRole("button", { name: "Add to draft changes" }).click();
-    await expect(cardOf(page, "Payments").getByTestId("painter-card-files")).toHaveText("5 files");
-    await expect(
-      page.getByTestId("painter-ghost-card").getByTestId("painter-ghost-files"),
-    ).toHaveText("2 files · Draft");
+    await expect(cardOf(page, "Payments").getByTestId("painter-node-files")).toHaveText("5 files");
+    await expect(page.locator('[data-tree-kind="ghost"]')).toContainText("Gateway");
     await expect(cardOf(page, "Payments")).toHaveAttribute("data-draft-mark", "Split · 3 remain");
 
     // Merge preview: the union has no duplicates.
@@ -495,8 +485,8 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
     await expect(tray(page)).toHaveText("Draft changes (2) · Not sent");
 
     // Delete an arrow: the exact relations must be chosen.
-    await page.getByRole("button", { name: "Close panel" }).click();
-    await page.getByRole("button", { name: "Details: Checkout to Cart" }).click();
+    await selectNode(page, "Checkout");
+    await panel(page).getByRole("button", { name: "Details: Checkout to Cart" }).click();
     await panel(page).getByRole("button", { name: "Delete arrow" }).click();
     const del = panel(page).getByRole("region", { name: "Delete arrow" });
     await expect(del.getByRole("button", { name: "Add to draft changes" })).toBeDisabled();
@@ -514,6 +504,9 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
     await expect(delCode.getByText("Removal list (4)")).toBeVisible();
     await delCode.getByRole("button", { name: "Add to draft changes" }).click();
     await expect(cardOf(page, "Notifications")).toHaveAttribute("data-draft-mark", "Delete");
+    await expect(cardOf(page, "Notifications").getByTestId("painter-node-name")).toHaveClass(
+      /line-through/,
+    );
 
     // Nothing was written, no task exists, and discarding restores the seven observed pairs.
     expect(gitStatus(dir)).toBe("");
@@ -521,18 +514,130 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
     await page.getByTestId("painter-draft-tray").getByRole("button", { name: "Review" }).click();
     await panel(page).getByRole("button", { name: "Discard draft" }).click();
     await expect(page.getByTestId("painter-draft-tray")).toHaveCount(0);
-    await expect(page.getByTestId("painter-ghost-card")).toHaveCount(0);
+    await expect(page.locator('[data-tree-kind="ghost"]')).toHaveCount(0);
     expect(await bundlePairs(page)).toEqual(observed);
 
-    // Dragging a card only moves it: zero code intents.
-    await page.getByRole("button", { name: "Close panel" }).click();
-    const catalog = cardOf(page, "Catalog");
-    const box = (await catalog.boundingBox())!;
-    await page.mouse.move(box.x + 100, box.y + 60);
+    // A drag is a move proposal, not free positioning: nothing is saved, the tree is unchanged.
+    const closePanel = page.getByRole("button", { name: "Close panel" });
+    if (await closePanel.count()) await closePanel.click();
+    const before = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-testid="painter-tree-node"]')].map(
+        (el) => `${el.dataset.treeId}:${el.dataset.worldX}:${el.dataset.worldY}`,
+      ),
+    );
+    const catalog = (await cardOf(page, "Catalog").boundingBox())!;
+    const cart = (await cardOf(page, "Cart").boundingBox())!;
+    await page.mouse.move(catalog.x + 120, catalog.y + 24);
     await page.mouse.down();
-    await page.mouse.move(box.x + 140, box.y + 90, { steps: 6 });
-    await page.mouse.up();
+    await page.mouse.move(catalog.x + 140, catalog.y + 10, { steps: 4 });
+    await expect(page.getByTestId("painter-drag-ghost")).toBeVisible();
+    await page.mouse.move(cart.x + 120, cart.y + 24, { steps: 6 });
+    await page.mouse.up(); // a valid drop opens a proposal form; saving is a separate action
+    await expect(
+      panel(page).getByRole("region", { name: "Move module", exact: true }),
+    ).toBeVisible();
+    await panel(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByTestId("painter-drag-ghost")).toHaveCount(0);
     await expect(page.getByTestId("painter-draft-tray")).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-testid="painter-tree-node"]')].map(
+          (el) => `${el.dataset.treeId}:${el.dataset.worldX}:${el.dataset.worldY}`,
+        ),
+      ),
+    ).toEqual(before);
+    await page.context().close();
+  });
+
+  test("Move to previews one module move with complete paths and retained context", async ({
+    browser,
+  }) => {
+    const page = await fresh(browser, boof, modelCalls);
+    const dir = projectDirOf(boof, "shop");
+    const api = apiOf(page);
+    const before = await treeNodes(page).evaluateAll((nodes) =>
+      nodes.map((node) => [
+        node.getAttribute("data-tree-id"),
+        node.getAttribute("data-tree-parent"),
+        node.getAttribute("data-world-x"),
+        node.getAttribute("data-world-y"),
+      ]),
+    );
+    await selectNode(page, "Checkout");
+    await panel(page).getByRole("button", { name: "Move to…", exact: true }).click();
+    const form = panel(page).getByRole("region", { name: "Move module", exact: true });
+    const destinations = await form
+      .getByLabel("Destination parent")
+      .locator("option")
+      .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+    for (const id of [
+      "sec_shop_checkout",
+      "sec_shop_checkout_order",
+      "sec_shop_checkout_tests",
+      "sec_shop_checkout_validation",
+    ])
+      expect(destinations).not.toContain(id);
+    await form.getByLabel("Destination parent").selectOption({ label: "Cart" });
+    await form.getByLabel("Destination folder", { exact: true }).fill("src/cart/checkout-flow");
+    await form
+      .getByLabel("Purpose of move")
+      .fill("Move checkout under Cart while preserving the order types in place.");
+    await form.getByLabel("Retain src/checkout/order/types.ts in place", { exact: true }).check();
+    await expect(
+      form.getByLabel("Target path for src/checkout/order/place-order.ts", { exact: true }),
+    ).toHaveValue("src/cart/checkout-flow/order/place-order.ts");
+    const saves: any[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "POST" || !request.url().endsWith("/painter")) return;
+      const body = request.postDataJSON()?.request;
+      if (body?.action === "draftSave") saves.push(body);
+    });
+    await form.getByRole("button", { name: "Add to draft changes", exact: true }).click();
+    await expect(tray(page)).toHaveText("Draft changes (1) · Not sent");
+    await expect(page.getByTestId("painter-draft-tray").getByRole("status")).toHaveText("Saved");
+    await expect(cardOf(page, "Checkout")).toHaveAttribute("data-draft-mark", "Move → Cart");
+    await expect(cardOf(page, "Cart")).toHaveAttribute("data-draft-mark", "Move destination");
+    expect(
+      await treeNodes(page).evaluateAll((nodes) =>
+        nodes.map((node) => [
+          node.getAttribute("data-tree-id"),
+          node.getAttribute("data-tree-parent"),
+          node.getAttribute("data-world-x"),
+          node.getAttribute("data-world-y"),
+        ]),
+      ),
+    ).toEqual(before);
+    await page.getByTestId("painter-draft-tray").getByRole("button", { name: "Review" }).click();
+    const review = panel(page).getByRole("region", { name: "Draft changes review" });
+    await expect(review.getByTestId("draft-intent")).toHaveCount(1);
+    await expect(review.getByRole("region", { name: "Will change", exact: true })).toContainText(
+      "src/checkout/order/place-order.ts → src/cart/checkout-flow/order/place-order.ts",
+    );
+    await expect(review.getByRole("region", { name: "Will change", exact: true })).toContainText(
+      "src/cart/checkout-flow",
+    );
+    await expect(review.getByRole("region", { name: "Context only", exact: true })).toContainText(
+      "stays in place",
+    );
+    expect(saves.length).toBeGreaterThan(0);
+    const intent = saves.at(-1).batch.intents[0];
+    expect(intent).toMatchObject({
+      kind: "moveModule",
+      sectionId: "sec_shop_checkout",
+      destinationParentId: "sec_shop_cart",
+      destinationFolder: "src/cart/checkout-flow",
+    });
+    expect(Object.keys(intent.targetPaths)).toHaveLength(7);
+    expect(intent.retainedFileIds).toHaveLength(1);
+    expect(gitStatus(dir)).toBe("");
+    expect((await api("/tasks")).body.items).toHaveLength(0);
+    await page.screenshot({ path: join(SHOTS, "tree2-module-move-review.png") });
+    await review.getByRole("button", { name: /^Remove: / }).click();
+    await expect(cardOf(page, "Checkout")).not.toHaveAttribute("data-draft-mark");
+    // Removing the only intent empties the draft: the tray and every ring go with it, nothing is sent.
+    await expect(page.getByTestId("painter-draft-tray")).toHaveCount(0);
+    await expect(cardOf(page, "Cart")).not.toHaveAttribute("data-draft-mark");
+    expect(gitStatus(dir)).toBe("");
     await page.context().close();
   });
 
@@ -541,24 +646,26 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
   }) => {
     const page = await fresh(browser, boof, modelCalls);
     // Files of a removed module fall into General while any module remains; removing it too empties the map.
-    for (let guard = 0; guard < 20 && (await cards(page).count()) > 0; guard++) {
-      const others = cards(page).filter({
-        hasNot: page.getByTestId("painter-card-name").getByText("General", { exact: true }),
+    const modules = page.locator('[data-testid="painter-tree-node"][data-tree-kind="module"]');
+    for (let guard = 0; guard < 20 && (await modules.count()) > 0; guard++) {
+      const others = modules.filter({
+        hasNot: page.getByTestId("painter-node-name").getByText("General", { exact: true }),
       });
-      const next = (await others.count()) > 0 ? others.first() : cards(page).first();
-      await next.getByTestId("painter-card-details").click();
+      const next = (await others.count()) > 0 ? others.first() : modules.first();
+      await next.getByTestId("painter-node-select").click();
       await panel(page)
         .getByRole("button", { name: /^Remove from map/ })
         .click();
       await page.getByRole("button", { name: "Close panel" }).click();
       await page.waitForTimeout(800);
     }
-    await expect(cards(page)).toHaveCount(0);
+    await expect(modules).toHaveCount(0);
     await page.reload();
     await expect(
       page.getByRole("status").filter({ hasText: "Nothing to show here yet." }),
     ).toBeVisible();
-    await expect(cards(page)).toHaveCount(0);
+    await expect(modules).toHaveCount(0);
+    await expect(treeNodes(page)).toHaveCount(1); // the root stays
     await page.getByRole("button", { name: "Files", exact: true }).click();
     await expect(page.getByTestId("painter-file-totals")).toContainText("36");
     await page.context().close();
@@ -579,7 +686,7 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
           await input.fill(key);
           await other.getByRole("button", { name: "Continue" }).click();
         }
-        await expect(cards(other).first()).toBeVisible({ timeout: 5_000 });
+        await expect(treeNodes(other).first()).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 60_000 });
       return { other, key };
     };
@@ -632,13 +739,19 @@ test.describe("Painter Shop: editing semantics and recovery (design 7C)", () => 
         })
       ).status,
     ).toBeGreaterThanOrEqual(400);
-    await cardOf(noEdit.other, "Checkout").getByTestId("painter-card-open").click(); // reading still works
-    await expect(noEdit.other.getByTestId("painter-boundary-card").first()).toBeVisible();
+    // Reading still works: expanding and Details need no edit permission.
+    await expandPath(noEdit.other, ["Checkout"]);
+    await expect(nodeOf(noEdit.other, "Order")).toBeVisible();
+    await selectNode(noEdit.other, "Checkout");
+    await expect(
+      noEdit.other.getByTestId("painter-uses").getByTestId("painter-dependency-row"),
+    ).toHaveCount(4);
 
     const noRead = await variant(FULL.filter((scope) => scope !== "tasks:read"));
-    await expect(cardOf(noRead.other, "Checkout").getByTestId("painter-card-status")).toHaveText(
-      "Tasks unavailable",
-    );
+    // Without tasks:read there is no dot and no count; unavailable is not "No tasks".
+    expect(await dotState(noRead.other, "Checkout")).toBe("");
+    await selectNode(noRead.other, "Checkout");
+    await expect(noRead.other.getByTestId("painter-details-tasks")).toHaveText("Tasks unavailable");
     await page.context().close();
   });
 });
