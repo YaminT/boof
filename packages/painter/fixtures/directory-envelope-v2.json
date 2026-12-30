@@ -1,0 +1,436 @@
+{
+  "envelope": {
+    "version": 2,
+    "graph": {
+      "schema": 2,
+      "engine": "painter-contract-fixture/2",
+      "rules": [
+        {
+          "name": "fixture",
+          "version": "1"
+        }
+      ],
+      "inputHash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "nodes": [
+        {
+          "id": "n_pkg_api",
+          "kind": "package",
+          "label": "api",
+          "evidence": []
+        },
+        {
+          "id": "n_pkg_db",
+          "kind": "package",
+          "label": "db",
+          "evidence": []
+        },
+        {
+          "id": "n_pkg_orders",
+          "kind": "package",
+          "label": "orders",
+          "evidence": []
+        },
+        {
+          "id": "n_pkg_shared",
+          "kind": "package",
+          "label": "shared",
+          "evidence": []
+        },
+        {
+          "id": "n_pkg_users",
+          "kind": "package",
+          "label": "users",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_api_router",
+          "parent": "n_pkg_api",
+          "kind": "module",
+          "label": "router",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_api_server",
+          "parent": "n_pkg_api",
+          "kind": "module",
+          "label": "server",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_db_client",
+          "parent": "n_pkg_db",
+          "kind": "module",
+          "label": "client",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_db_schema",
+          "parent": "n_pkg_db",
+          "kind": "module",
+          "label": "schema",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_orders_order-routes",
+          "parent": "n_pkg_orders",
+          "kind": "module",
+          "label": "order-routes",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_orders_order-service",
+          "parent": "n_pkg_orders",
+          "kind": "module",
+          "label": "order-service",
+          "codeRole": "service",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_orders_pricing-service",
+          "parent": "n_pkg_orders",
+          "kind": "module",
+          "label": "pricing-service",
+          "codeRole": "service",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_users_user-routes",
+          "parent": "n_pkg_users",
+          "kind": "module",
+          "label": "user-routes",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_shared_util",
+          "parent": "n_pkg_shared",
+          "kind": "module",
+          "label": "util",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_shared_types",
+          "parent": "n_pkg_shared",
+          "kind": "module",
+          "label": "types",
+          "codeRole": "module",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_users_auth-service",
+          "parent": "n_pkg_users",
+          "kind": "module",
+          "label": "auth-service",
+          "codeRole": "service",
+          "evidence": []
+        },
+        {
+          "id": "n_mod_users_user-service",
+          "parent": "n_pkg_users",
+          "kind": "module",
+          "label": "user-service",
+          "codeRole": "service",
+          "evidence": []
+        }
+      ],
+      "relations": [
+        {
+          "id": "r_imp_1",
+          "from": "n_mod_api_router",
+          "to": "n_mod_orders_order-routes",
+          "kind": "import",
+          "operationKey": "api/router->orders/order-routes",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_2",
+          "from": "n_mod_api_router",
+          "to": "n_mod_shared_util",
+          "kind": "import",
+          "operationKey": "api/router->shared/util",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_3",
+          "from": "n_mod_api_router",
+          "to": "n_mod_users_user-routes",
+          "kind": "import",
+          "operationKey": "api/router->users/user-routes",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_4",
+          "from": "n_mod_api_server",
+          "to": "n_mod_api_router",
+          "kind": "import",
+          "operationKey": "api/server->api/router",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_5",
+          "from": "n_mod_db_client",
+          "to": "n_mod_db_schema",
+          "kind": "import",
+          "operationKey": "db/client->db/schema",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_6",
+          "from": "n_mod_db_client",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "db/client->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_7",
+          "from": "n_mod_db_schema",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "db/schema->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_8",
+          "from": "n_mod_orders_order-routes",
+          "to": "n_mod_orders_order-service",
+          "kind": "import",
+          "operationKey": "orders/order-routes->orders/order-service",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_9",
+          "from": "n_mod_orders_order-service",
+          "to": "n_mod_db_client",
+          "kind": "import",
+          "operationKey": "orders/order-service->db/client",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_10",
+          "from": "n_mod_orders_order-service",
+          "to": "n_mod_orders_pricing-service",
+          "kind": "import",
+          "operationKey": "orders/order-service->orders/pricing-service",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_11",
+          "from": "n_mod_orders_order-service",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "orders/order-service->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_12",
+          "from": "n_mod_orders_order-service",
+          "to": "n_mod_users_user-service",
+          "kind": "import",
+          "operationKey": "orders/order-service->users/user-service",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_13",
+          "from": "n_mod_orders_pricing-service",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "orders/pricing-service->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_14",
+          "from": "n_mod_orders_pricing-service",
+          "to": "n_mod_shared_util",
+          "kind": "import",
+          "operationKey": "orders/pricing-service->shared/util",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_15",
+          "from": "n_mod_shared_util",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "shared/util->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_16",
+          "from": "n_mod_users_auth-service",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "users/auth-service->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_17",
+          "from": "n_mod_users_user-service",
+          "to": "n_mod_db_client",
+          "kind": "import",
+          "operationKey": "users/user-service->db/client",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_18",
+          "from": "n_mod_users_user-service",
+          "to": "n_mod_shared_types",
+          "kind": "import",
+          "operationKey": "users/user-service->shared/types",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_19",
+          "from": "n_mod_users_user-service",
+          "to": "n_mod_users_auth-service",
+          "kind": "import",
+          "operationKey": "users/user-service->users/auth-service",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_imp_20",
+          "from": "n_mod_users_user-routes",
+          "to": "n_mod_users_user-service",
+          "kind": "import",
+          "operationKey": "users/user-routes->users/user-service",
+          "basis": "parsed",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_1",
+          "from": "n_pkg_api",
+          "to": "n_pkg_orders",
+          "kind": "package-dependency",
+          "operationKey": "api->orders",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_2",
+          "from": "n_pkg_api",
+          "to": "n_pkg_shared",
+          "kind": "package-dependency",
+          "operationKey": "api->shared",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_3",
+          "from": "n_pkg_api",
+          "to": "n_pkg_users",
+          "kind": "package-dependency",
+          "operationKey": "api->users",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_4",
+          "from": "n_pkg_db",
+          "to": "n_pkg_shared",
+          "kind": "package-dependency",
+          "operationKey": "db->shared",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_5",
+          "from": "n_pkg_orders",
+          "to": "n_pkg_db",
+          "kind": "package-dependency",
+          "operationKey": "orders->db",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_6",
+          "from": "n_pkg_orders",
+          "to": "n_pkg_shared",
+          "kind": "package-dependency",
+          "operationKey": "orders->shared",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_7",
+          "from": "n_pkg_orders",
+          "to": "n_pkg_users",
+          "kind": "package-dependency",
+          "operationKey": "orders->users",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_8",
+          "from": "n_pkg_users",
+          "to": "n_pkg_db",
+          "kind": "package-dependency",
+          "operationKey": "users->db",
+          "basis": "declared",
+          "evidence": []
+        },
+        {
+          "id": "r_dep_9",
+          "from": "n_pkg_users",
+          "to": "n_pkg_shared",
+          "kind": "package-dependency",
+          "operationKey": "users->shared",
+          "basis": "declared",
+          "evidence": []
+        }
+      ],
+      "evidence": [],
+      "coverage": {
+        "files": {
+          "eligible": 0,
+          "parsed": 0,
+          "partial": 0,
+          "unsupported": 0,
+          "excluded": 0,
+          "skipped": 0,
+          "failed": 0
+        },
+        "unresolved": []
+      }
+    },
+    "removed": [],
+    "edits": []
+  },
+  "journeys": [
+    {
+      "id": "overview-to-file",
+      "clicks": 3
+    },
+    {
+      "id": "overview-to-uses",
+      "clicks": 3
+    },
+    {
+      "id": "overview-to-users",
+      "clicks": 3
+    }
+  ]
+}

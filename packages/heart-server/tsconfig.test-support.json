@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "rootDir": "./src"
+  },
+  "include": ["src/**/test-support/**/*.ts", "src/**/test-ui-session.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -292,6 +292,23 @@ describe("ProjectStore", () => {
     await expect(store.remove("app")).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("invalidates graph cache on rebind and purges graph plus private edits on project purge", async () => {
+    const repo = await makeRepo("app");
+    await store.create({ workingDirectory: repo });
+    const cache = join(root, "painter", "app");
+    const edits = join(root, "painter-edits", "app");
+    await mkdir(cache, { recursive: true });
+    await mkdir(edits, { recursive: true });
+    await writeFile(join(cache, "current.json"), "{}");
+    await writeFile(join(edits, "owner.json"), "private");
+    const moved = await makeRepo("moved");
+    await store.update("app", { workingDirectory: moved });
+    await expect(readFile(join(cache, "current.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(join(edits, "owner.json"), "utf8")).toBe("private");
+    await store.remove("app", { purge: true });
+    await expect(readFile(join(edits, "owner.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("refuses to remove a project while a task is running", async () => {
     await store.create({ workingDirectory: await makeRepo("app") });
     await mkdir(join(store.dir("app"), "tasks", "ongoing", "t1"), { recursive: true });

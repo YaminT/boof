@@ -176,7 +176,12 @@ export interface Whoami {
     /** When the calling key expires; absent when it never does. */
     expiresAt?: string;
   };
-  server: { version: string; authMode: "local-trust" | "required"; mcpEnabled: boolean };
+  server: {
+    version: string;
+    authMode: "local-trust" | "required";
+    mcpEnabled: boolean;
+    painterEnabled: boolean;
+  };
 }
 
 /** A project as the project operations return it: the stored project plus whether a key is stored. */
@@ -345,4 +350,494 @@ export interface N8nUpdateInput {
   } | null;
   apiKey?: string | null;
   rotateWebhookSecret?: boolean;
+}
+
+/** Dependency matrix: axisIds is a disjoint complete partition (<=64) of the scope's owned files. */
+export interface PainterDependencyMatrixRequest {
+  action: "view";
+  at: string;
+  presentation: "dependencies";
+  scope: string;
+  axisIds: string[];
+  cursor?: string;
+}
+/** Selected-target neighbours: everything outside the target, partitioned along its ancestor path. */
+export interface PainterDependencyNeighborsRequest {
+  action: "view";
+  at: string;
+  presentation: "dependencies";
+  targetId: string;
+  direction: "uses" | "usedBy";
+  cursor?: string;
+}
+
+export type PainterRequest =
+  | { action: "status" }
+  | { action: "follow"; enabled: boolean }
+  | { action: "paint"; mode: "check" | "rebuild" }
+  | {
+      action: "view";
+      at: string;
+      inside?: string;
+      scope?: string;
+      density?: "all" | "strongest" | "selected";
+      selectedIds?: string[];
+      mode?: "systems" | "packages" | "files";
+      servicesOnly?: boolean;
+      cursor?: string;
+      /** false skips bundle and boundary construction for structural reads. */
+      includeRelationships?: boolean;
+    }
+  | PainterDependencyMatrixRequest
+  | PainterDependencyNeighborsRequest
+  | { action: "section"; at: string; sectionId: string }
+  | {
+      action: "files";
+      at: string;
+      scope?: string;
+      category?: "all" | "application" | "project";
+      term?: string;
+      pageSize?: number;
+      cursor?: string;
+    }
+  | {
+      action: "node";
+      at: string;
+      nodeId: string;
+      section: "summary" | "inside" | "uses" | "usedBy" | "tests" | "removed";
+      cursor?: string;
+    }
+  | {
+      action: "connection";
+      at: string;
+      fromId: string;
+      toId: string;
+      scope?: string;
+      relationId?: string;
+      cursor?: string;
+    }
+  | { action: "pair"; at: string; a: string; b: string; depth?: number }
+  | {
+      action: "impact";
+      at: string;
+      sectionId?: string;
+      nodeId?: string;
+      relationId?: string;
+      depth?: number;
+    }
+  | { action: "search"; at: string; term: string; scope?: string; cursor?: string }
+  | { action: "coverage"; at: string }
+  | { action: "evidence"; at: string; evidenceId: string; excerpt?: boolean }
+  | { action: "changes"; taskId: string }
+  | { action: "save"; at: string; expectedRevision: number; patch: Record<string, unknown> }
+  | { action: "prompt"; at: string; targets: string[]; text: string }
+  | { action: "draftGet"; at: string }
+  | { action: "draftPreview"; at: string; batch?: PainterDraftBatch }
+  | { action: "draftSave"; at: string; expectedRevision: number; batch: PainterDraftBatch | null }
+  | {
+      action: "draftSubmit";
+      at: string;
+      batchId: string;
+      /** Draft revision from the last draftGet/draftSave. */
+      expectedRevision: number;
+      /** `scope.digest` of the scope the owner reviewed. */
+      reviewedScopeDigest: string;
+      /** Optional: reject (submitted:false, reason "owner_stale") when the owner map changed. */
+      expectedOwnerRevision?: number;
+      idempotencyKey?: string;
+    }
+  | { action: "reattach"; at: string; expectedRevision: number; from: string; to: string }
+  | {
+      action: "undoReattach";
+      at: string;
+      expectedRevision: number;
+      undo: { from: string; to: string; edit: Record<string, unknown> };
+    };
+export interface PainterResult<T = Record<string, unknown>> {
+  action: PainterRequest["action"];
+  result: T;
+}
+
+/** Task status as shown on a card. Priority: needs_input, failed, running, queued, draft, done. */
+export type PainterTaskState = "needs_input" | "failed" | "running" | "queued" | "draft" | "done";
+export type PainterTaskSummary =
+  | { state: "unavailable" }
+  | {
+      state: "none" | PainterTaskState;
+      total: number;
+      counts: Record<PainterTaskState, number>;
+      /** Distinct task ids (at most 50). */
+      taskIds: string[];
+      /** Every counted task targets an ancestor module, not this item. */
+      inherited?: true;
+      /** Found only through task labels (no durable association). */
+      legacy?: true;
+    };
+
+/** Change intents. None of them modifies source or analyzer facts; each is a request for a task. */
+export type PainterDraftIntent =
+  | {
+      id: string;
+      kind: "addModule";
+      sectionId: string;
+      name: string;
+      purpose: string;
+      parentId: string | null;
+      folder: string;
+      responsibility: string;
+    }
+  | {
+      id: string;
+      kind: "renameCode";
+      sectionId: string;
+      newName: string;
+      newPath?: string;
+      publicNames: boolean;
+    }
+  | {
+      id: string;
+      kind: "split";
+      sectionId: string;
+      fileIds: string[];
+      newSectionId: string;
+      newName: string;
+      destinationFolder: string;
+      publicInterface: string;
+    }
+  | {
+      id: string;
+      kind: "merge";
+      sectionIds: [string, string];
+      survivorId: string;
+      name: string;
+      folder: string;
+      goal: string;
+    }
+  | {
+      id: string;
+      kind: "moveFile";
+      fileIds: string[];
+      destinationSectionId: string;
+      targetPaths: Record<string, string>;
+    }
+  | {
+      id: string;
+      kind: "moveModule";
+      sectionId: string;
+      /** null is the project root; automatic groups are never destinations. */
+      destinationParentId: string | null;
+      destinationFolder: string;
+      /** Every moved file of the subtree; the rest must be listed in retainedFileIds. */
+      targetPaths: Record<string, string>;
+      retainedFileIds: string[];
+      purpose: string;
+    }
+  | {
+      id: string;
+      kind: "addArrow";
+      fromId: string;
+      toId: string;
+      sourceFileId: string;
+      targetFileId?: string;
+      dependencyKind: "import";
+      purpose: string;
+    }
+  | {
+      id: string;
+      kind: "deleteArrow";
+      fromId: string;
+      toId: string;
+      relationIds: string[];
+      replacement: string;
+    }
+  | { id: string; kind: "deleteCode"; fileIds?: string[]; sectionId?: string; replacement: string }
+  | { id: string; kind: "prompt"; targets: string[]; text: string };
+export interface PainterDraftBatch {
+  batchId: string;
+  title?: string;
+  prompt: string;
+  writeFileIds: string[];
+  contextFileIds: string[];
+  verify: string[];
+  intents: PainterDraftIntent[];
+}
+export interface PainterScopeFile {
+  path: string;
+  fileId?: string;
+  proposed?: true;
+  movedTo?: string;
+  reasons: string[];
+  intentIds: string[];
+}
+export interface PainterProposedEndpoint {
+  intentId: string;
+  kind: "import";
+  fromId: string;
+  toId: string;
+  fromSectionId: string | null;
+  toSectionId: string | null;
+  fromFileId: string | null;
+  toFileId: string | null;
+  purpose: string;
+}
+export interface PainterIntentIssue {
+  level: "error" | "warning";
+  code: string;
+  intentId?: string;
+  message: string;
+}
+/** Server-resolved scope: "Will change", "Context only" and "Verify". */
+export interface PainterDraftScope {
+  willChange: PainterScopeFile[];
+  contextOnly: PainterScopeFile[];
+  verify: { commands: string[]; tests: PainterScopeFile[] };
+  targetSectionIds: string[];
+  ownerSectionIds: string[];
+  explicitSectionIds: string[];
+  relationIds: string[];
+  proposedEndpoints: PainterProposedEndpoint[];
+  moduleMoves?: PainterModuleMove[];
+  summary: string[];
+  issues: PainterIntentIssue[];
+  digest: string;
+}
+export interface PainterModuleMove {
+  intentId: string;
+  sectionId: string;
+  fromParentId: string | null;
+  destinationParentId: string | null;
+  destinationFolder: string;
+}
+export interface PainterDraftState {
+  schema: 1;
+  revision: number;
+  batch: PainterDraftBatch | null;
+  basis?: {
+    publicationId: string;
+    graphDigest: string;
+    ownerRevision: number;
+    declarationRevision?: string;
+  };
+  savedScope?: { digest: string; willChange: string[]; contextOnly: string[] };
+}
+export interface PainterDraftStale {
+  source: boolean;
+  ownerRevision: boolean;
+  declaration: boolean;
+}
+export interface PainterScopeDifference {
+  changed: boolean;
+  willChange: { added: string[]; removed: string[] };
+  contextOnly: { added: string[]; removed: string[] };
+}
+export interface PainterTaskLink {
+  batchId: string;
+  status: "creating" | "created";
+  kind: "batch" | "prompt";
+  taskId?: string;
+  createdAt: string;
+  targetSectionIds: string[];
+  ownerSectionIds: string[];
+  explicitSectionIds: string[];
+  files: Array<{
+    path: string;
+    fileId?: string;
+    role: "write" | "context";
+    proposed?: true;
+    movedTo?: string;
+  }>;
+  relationIds: string[];
+  proposedEndpoints: PainterProposedEndpoint[];
+  moduleMoves?: PainterModuleMove[];
+  reviewedScope: {
+    digest: string;
+    willChange: PainterScopeFile[];
+    contextOnly: PainterScopeFile[];
+    verify: { commands: string[]; tests: PainterScopeFile[] };
+    summary: string[];
+    sectionNames: Record<string, string>;
+    snapshot: { id: string; digest: string };
+    ownerRevision: number;
+    declarationRevision?: string;
+  };
+}
+interface PainterDraftCommon {
+  publication: { id: string; generation: number; digest: string; bytes: number };
+  ownerRevision: number;
+}
+/** draftGet: the saved batch, its freshly resolved scope and the recent submissions. */
+export interface PainterDraftGetResult extends PainterDraftCommon {
+  draft: PainterDraftState;
+  scope: PainterDraftScope | null;
+  stale: PainterDraftStale;
+  difference: PainterScopeDifference | null;
+  submissions: Array<{
+    batchId: string;
+    status: "creating" | "created";
+    taskId: string | null;
+    createdAt: string;
+  }>;
+}
+/** draftSave returns the saved draft and its scope; a stale revision is HTTP 409 painter_edit_conflict. */
+export interface PainterDraftSaveResult extends PainterDraftCommon {
+  draft: PainterDraftState;
+  scope: PainterDraftScope | null;
+  stale: PainterDraftStale;
+  difference: null;
+}
+export interface PainterDraftPreviewResult extends PainterDraftCommon {
+  draftRevision: number;
+  scope: PainterDraftScope;
+  stale: PainterDraftStale;
+  difference: PainterScopeDifference | null;
+}
+/**
+ * draftSubmit: `submitted:true` carries the single draft task (same id on every retry, `replayed`
+ * true on the replays). `submitted:false` is a rejected submit (HTTP 200) with the recomputed scope:
+ * reason invalid | scope_changed | owner_stale | scope_too_large | prompt_too_large.
+ */
+export type PainterDraftSubmitResult =
+  | (PainterDraftCommon & {
+      submitted: true;
+      replayed: boolean;
+      batchId: string;
+      taskId: string;
+      taskStatus: "draft";
+      queued: false;
+      association: PainterTaskLink;
+    })
+  | (PainterDraftCommon & {
+      submitted: false;
+      reason: string;
+      scope: PainterDraftScope;
+      issues: PainterIntentIssue[];
+      stale: PainterDraftStale;
+      difference: PainterScopeDifference | null;
+    });
+
+/** Module API: POST /api/v1/projects/{projectId}/painter, request {action:"view",at,scope}.
+ * `scope` is "overview" or an opaque section/group ID, never a node ID in `inside`.
+ * Overview has <=12 cards and no boundaries; interiors <=12 cards + 4 boundaries.
+ * taskSummary rolls up authorized tasks (durable associations plus legacy labels); it is
+ * {state:"unavailable"} for a client without tasks:read.
+ */
+export interface PainterModuleView {
+  publication: { id: string; generation: number; digest: string; bytes: number };
+  ownerRevision: number;
+  moduleDeclaration:
+    | { status: "absent" }
+    | { status: "invalid"; error: string }
+    | { status: "current" | "changed"; revision: string; appliedRevision: string | null };
+  projection: {
+    scope: string;
+    ancestors: Array<{ id: string; label: string }>;
+    cards: Array<{
+      id: string;
+      kind: "module" | "group" | "file";
+      label: string;
+      purpose: string;
+      fileCount: number;
+      incoming: number;
+      outgoing: number;
+      taskSummary: PainterTaskSummary;
+      path?: string;
+      role?: "Source" | "Test";
+      automatic?: boolean;
+      /** The requested scope, including a sec_auto_* group. */
+      displayParentId: string;
+      /** Semantic section parent; the direct owner for a file; null at project level. */
+      ownerParentId: string | null;
+      /** Immediate display children after grouping. */
+      childCount: number;
+      /** Immediate real sections plus directly owned files. */
+      semanticChildCount: number;
+      directFileCount: number;
+    }>;
+    boundaries: Array<{
+      id: string;
+      kind: "boundary" | "more";
+      label: string;
+      sectionIds: string[];
+      incoming: number;
+      outgoing: number;
+    }>;
+    bundles: Array<{
+      id: string;
+      fromId: string;
+      toId: string;
+      relationIds: string[];
+      relationCount: number;
+      operationCount: number;
+      siteCount: number;
+      channels: Record<string, number>;
+      taskSummary: PainterTaskSummary;
+    }>;
+    totalBundles: number;
+    hiddenBundles: number;
+    density: "all" | "strongest" | "selected";
+    limits: { content: 12; boundary: 4; strongestBundles: 12 };
+    scopeSummary: {
+      id: string;
+      kind: "project" | "module" | "group";
+      label: string;
+      ownerParentId: string | null;
+      childCount: number;
+      semanticChildCount: number;
+      directFileCount: number;
+      fileCount: number;
+    };
+    /** Present (false) only when the request set includeRelationships:false. */
+    relationshipsIncluded?: false;
+  };
+}
+
+export interface PainterDependencyCounts {
+  relationCount: number;
+  operationCount: number;
+  siteCount: number;
+  channels: Record<string, number>;
+}
+interface PainterDependencyResultBase {
+  publication: PainterModuleView["publication"];
+  ownerRevision: number;
+  moduleDeclaration: PainterModuleView["moduleDeclaration"];
+  presentation: "dependencies";
+  /** Partition/query digest bound into every cursor. */
+  digest: string;
+  nextCursor?: string;
+}
+/** Result of PainterDependencyMatrixRequest: ordered nonzero cells, row uses column. */
+export interface PainterDependencyMatrix extends PainterDependencyResultBase {
+  query: "matrix";
+  scope: string;
+  axes: Array<{
+    id: string;
+    kind: "module" | "group" | "file";
+    label: string;
+    fileCount: number;
+    path?: string;
+    automatic?: true;
+  }>;
+  totalPairs: number;
+  totalRelations: number;
+  pageSize: 256;
+  rows: Array<PainterDependencyCounts & { fromId: string; toId: string }>;
+}
+/** Result of PainterDependencyNeighborsRequest. */
+export interface PainterDependencyNeighbors extends PainterDependencyResultBase {
+  query: "neighbors";
+  targetId: string;
+  direction: "uses" | "usedBy";
+  totalNeighbors: number;
+  totalRelations: number;
+  pageSize: 50;
+  rows: Array<
+    PainterDependencyCounts & {
+      neighborId: string;
+      kind: "module" | "file";
+      label: string;
+      path?: string;
+      ancestry: Array<{ id: string; label: string }>;
+    }
+  >;
 }

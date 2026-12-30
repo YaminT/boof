@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultSettings, SettingsStore, execCommand } from "@boof/heart";
+import { defaultSettings, SettingsStore, execCommand, taskDiff } from "@boof/heart";
 import { createWorktree, MockTool, ToolRegistry } from "@boof/runner";
 import { TaskService } from "../api/index.js";
 import { createApp } from "./app.js";
@@ -21,6 +21,7 @@ let root: string;
 let repo: string;
 let app: ReturnType<typeof createApp>;
 let wtRoot: string;
+let taskService: TaskService;
 
 const V1 = "/api/v1";
 const call = (path: string, init: RequestInit = {}) => app.request("http://localhost" + path, init);
@@ -51,11 +52,11 @@ beforeEach(async () => {
   await g(repo, ["add", "."]);
   await g(repo, ["commit", "-q", "-m", "init"]);
   await new SettingsStore(root).save(defaultSettings());
-  const service = new TaskService(root, new ToolRegistry([new MockTool()]));
-  await service.projects.create({ workingDirectory: repo, id: "demo" });
+  taskService = new TaskService(root, new ToolRegistry([new MockTool()]));
+  await taskService.projects.create({ workingDirectory: repo, id: "demo" });
   app = createApp({
     browserSessions: TEST_LOOPBACK_IS_UI,
-    service,
+    service: taskService,
     peerAddress: () => "127.0.0.1",
   });
   wtRoot = join(repo, ".boof-runner-worktrees");
@@ -204,5 +205,32 @@ describe("GET /tasks/:id/diff", () => {
     const one = await (await call(diffUrl(id, "?path=big.txt&maxBytes=1000"))).json();
     expect(one.truncated).toBe(true);
     expect(Buffer.byteLength(one.patch)).toBeLessThanOrEqual(1000);
+  });
+
+  it("supports a file-only metadata read without asking Git for patch text", async () => {
+    const { id } = await committedTask();
+    const result = await taskDiff({ workingDir: repo, taskId: id, includePatch: false });
+    expect(result.files.map((file) => file.path)).toContain("a.txt");
+    expect(result).not.toHaveProperty("patch");
+  });
+
+  it("keeps a legacy 0.4.1 sidecar and worktree index byte-identical on Painter metadata reads", async () => {
+    const { id } = await committedTask();
+    const meta = join(wtRoot, ".meta", `${id}.json`);
+    const record = JSON.parse(await readFile(meta, "utf8"));
+    await writeFile(
+      meta,
+      JSON.stringify({ path: record.path, branch: record.branch, base: record.base }),
+    );
+    const sidecarBefore = await readFile(meta);
+    const indexPath = (
+      await g(repo, ["rev-parse", "--path-format=absolute", "--git-path", "index"])
+    ).stdout.trim();
+    const indexBefore = await readFile(indexPath);
+    await expect(
+      (await taskService.requireProject("demo")).taskDiff(id, { includePatch: false }),
+    ).rejects.toThrow("missing its trusted git record");
+    expect(await readFile(meta)).toEqual(sidecarBefore);
+    expect(await readFile(indexPath)).toEqual(indexBefore);
   });
 });

@@ -272,7 +272,11 @@ describe("v1 conventions", () => {
       version: BOOF_VERSION,
       authMode: "local-trust",
       mcpEnabled: true,
+      painterEnabled: false,
     });
+    await new SettingsStore(root).save({ ...defaultSettings(), painter: { enabled: true } });
+    const enabled = await remote.request(url, { headers: { authorization: `Bearer ${key}` } });
+    expect((await enabled.json()).server.painterEnabled).toBe(true);
     const local = await (await call(`${V1}/whoami`)).json();
     expect(local.principal).toMatchObject({ kind: "local", scopes: ["admin"], projects: "*" });
   });

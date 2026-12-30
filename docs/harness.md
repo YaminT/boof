@@ -201,7 +201,7 @@ Fix errors this way:
 Boof has two ways to call the same operations. Both use the same scopes, trust rules, validation and error codes.
 
 - REST over HTTP under `$BOOF_URL/api/v1`. It always works. This guide shows curl commands.
-- MCP (Model Context Protocol). If your host supports MCP, MCP gives you typed tools. There are 88 tools, named `boof_<verb>_<noun>`. The full list is below. Each REST operation in section 7 lists its MCP tool, if it has one. Every operation has a tool except attachment upload and download, which are REST only. `tools/list` shows only the tools your scopes allow, and a call outside them answers `forbidden_scope`.
+- MCP (Model Context Protocol). If your host supports MCP, MCP gives you typed tools. There are 89 tools, named `boof_<verb>_<noun>`. The full list is below. Each REST operation in section 7 lists its MCP tool, if it has one. Every operation has a tool except attachment upload and download, which are REST only. `tools/list` shows only the tools your scopes allow, and a call outside them answers `forbidden_scope`.
 
 ### MCP over HTTP (remote)
 
@@ -272,7 +272,7 @@ curl -sS "$BOOF_URL/mcp" -H "Authorization: Bearer $BOOF_KEY" \
 
 The reply to a request with an `id` is one JSON-RPC message: `{"jsonrpc":"2.0","id":3,"result":{...}}` or `{"jsonrpc":"2.0","id":3,"error":{"code":...,"message":"..."}}`. The reply may come as `Content-Type: application/json` (the body is the message) or as `Content-Type: text/event-stream` (the body is `event: message` and `data: <json>` lines). Parse by the `Content-Type` header. For a stream, take the `data:` line and parse its JSON. The current server answers with `application/json`; a client library handles both.
 
-Tools (88). Arguments that name a project use `projectId`; plan tools use `planId`; task tools use `taskId`. Section 7 lists the arguments of each tool.
+Tools (89). Arguments that name a project use `projectId`; plan tools use `planId`; task tools use `taskId`. Section 7 lists the arguments of each tool.
 
 | Area                       | Tools                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -287,6 +287,7 @@ Tools (88). Arguments that name a project use `projectId`; plan tools use `planI
 | API clients                | `boof_list_clients`, `boof_create_client`, `boof_revoke_client`, `boof_rotate_client`                                                                                                                                                                                                                                                                                                         |
 | Webhooks                   | `boof_list_webhooks`, `boof_create_webhook`, `boof_update_webhook`, `boof_delete_webhook`                                                                                                                                                                                                                                                                                                     |
 | Account pool               | `boof_list_accounts`, `boof_get_agent_sdk_eligibility`, `boof_get_pool_health`, `boof_pause_account`, `boof_resume_account`, `boof_set_account_priority`, `boof_set_account_thresholds`, `boof_add_account`, `boof_remove_account`, `boof_import_accounts`                                                                                                                                    |
+| Painter                    | `boof_run_painter`                                                                                                                                                                                                                                                                                                                                                                            |
 | n8n                        | `boof_get_n8n`, `boof_update_n8n`, `boof_delete_n8n`, `boof_list_n8n_workflows`, `boof_refresh_n8n_workflows`                                                                                                                                                                                                                                                                                 |
 
 MCP results: `result.content[0].text` is a one-line summary. `result.content[1].text` is the JSON. `result.structuredContent` is the result object. A failure has `result.isError: true` and the text `<error_code>: <message> <details-json>`. The error codes are the codes in section 5.
@@ -576,6 +577,15 @@ Every error has this shape:
 | `forbidden_trust`              | 403    | Your key has `review` trust. Tell the user to approve the item in the web UI. Do not retry.                                                                                                          |
 | `project_root_not_allowed`     | 403    | The directory is outside `security.allowedProjectRoots`. Tell the user to add the root in `settings.json`.                                                                                           |
 | `origin_not_allowed`           | 403    | You sent an `Origin` header a browser sends. A page on another site cannot call the API from the browser; call it from a server-side harness instead.                                                |
+| `painter_disabled`             | 404    | Painter is disabled by the server setting. Ask the user to enable it.                                                                                                                                |
+| `painter_publication_missing`  | 404    | No Painter snapshot is available yet. Run `painter.run` with the `paint` action.                                                                                                                     |
+| `painter_publication_stale`    | 409    | The selected Painter snapshot expired or changed. Refresh status and retry with its current generation.                                                                                              |
+| `painter_publication_invalid`  | 409    | The Painter snapshot failed an integrity check. Run a fresh paint.                                                                                                                                   |
+| `painter_evidence_stale`       | 409    | The source behind an evidence excerpt changed or is no longer available. Request fresh evidence.                                                                                                     |
+| `painter_edit_conflict`        | 409    | Painter edits changed since the supplied revision. Reload edits and retry.                                                                                                                           |
+| `painter_edit_target_stale`    | 409    | The selected Painter edit target is no longer present. Refresh the map before saving.                                                                                                                |
+| `painter_response_too_large`   | 413    | The Painter result exceeded its response limit. Narrow the request and retry.                                                                                                                        |
+| `painter_worker_unavailable`   | 503    | Painter analysis is temporarily unavailable. Retry after the worker is available.                                                                                                                    |
 | `not_found`                    | 404    | The task, command, client or webhook id is wrong. List the items and check the id.                                                                                                                   |
 | `project_not_found`            | 404    | Check the project id with `projects.list`.                                                                                                                                                           |
 | `branch_not_found`             | 404    | The task branch `boof-runner/<task-id>` does not exist (deleted by `onDone: "delete"`, or the task never ran in a worktree). Read the task and its log instead.                                      |
@@ -669,13 +679,13 @@ These need no key:
 
 This section is generated from the operations registry. Do not edit it by hand.
 
-There are 98 operations. Every path below starts with `/api/v1`.
+There are 99 operations. Every path below starts with `/api/v1`.
 Every operation can also fail with `401 unauthenticated`, `413 payload_too_large`, `421 host_not_allowed`, `429 rate_limited` and `500 internal`.
 
 ### Shared object shapes
 
 Types named below: `kebab-id` is a string that matches `^[a-z0-9]+(-[a-z0-9]+)*$`.
-`Scope` is one of `projects:read`, `projects:write`, `plans:read`, `plans:write`, `tasks:read`, `tasks:write`, `tasks:control`, `settings:read`, `settings:write`, `runner:control`, `auth:admin`, `admin`.
+`Scope` is one of `projects:read`, `projects:write`, `plans:read`, `plans:write`, `tasks:read`, `tasks:write`, `tasks:control`, `settings:read`, `settings:write`, `runner:control`, `painter:read`, `painter:refresh`, `painter:edit`, `painter:source`, `auth:admin`, `admin`.
 
 #### `Project`
 
@@ -693,6 +703,7 @@ Types named below: `kebab-id` is a string that matches `^[a-z0-9]+(-[a-z0-9]+)*$
 - `paused`: `boolean`, required; default `false`
 - `planDefaults`: `{ dontRules: string, doRules: string, stack: string, testCommand: string }`, optional
 - `planWriteBack`: `boolean`, required; default `true`
+- `profile`: `kebab-id`, optional
 - `retries`: `{ backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, transient?: integer >= 0 }`, optional
 - `review`: `{ gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer }`, optional
 - `roles`: `{ developer?: { model: string, tool: string }, observer?: { model: string, tool: string }, planner?: { model: string, tool: string }, reviewer?: { model: string, tool: string } }`, optional
@@ -725,6 +736,7 @@ Types named below: `kebab-id` is a string that matches `^[a-z0-9]+(-[a-z0-9]+)*$
 - `command`: `kebab-id | null`, required; default `null`
 - `completedRuns`: `integer >= 0`, required; default `0`
 - `created`: `ISO-8601 string`, required
+- `draftFor`: `{ planId: kebab-id, planVersion: integer >= 0 }`, optional
 - `epicId`: `kebab-id`, optional
 - `id`: `kebab-id`, required
 - `labels`: `string[]`, required; default `[]`
@@ -819,8 +831,8 @@ Types named below: `kebab-id` is a string that matches `^[a-z0-9]+(-[a-z0-9]+)*$
 - Scope: none (any authenticated caller)
 - MCP tool: `boof_whoami`
 - CLI: `boof-runner auth whoami`
-- What it does: Returns the calling principal (kind, id, name, trust, scopes, projects) and basic server facts (version, auth mode, whether MCP is enabled). No input. Needs no scope; any authenticated caller may use it. No side effects.
-- Success: HTTP 200 with `{ principal: { expiresAt?: string, id: string, kind: "local" | "client", name: string, projects: "*" | string[], scopes: Scope[], trust: "trusted" | "review" }, server: { authMode: "local-trust" | "required", mcpEnabled: boolean, version: string } }`.
+- What it does: Returns the calling principal (kind, id, name, trust, scopes, projects) and basic server facts (version, auth mode, whether MCP and Painter are enabled). No input. Needs no scope; any authenticated caller may use it. No side effects.
+- Success: HTTP 200 with `{ principal: { expiresAt?: string, id: string, kind: "local" | "client", name: string, projects: "*" | string[], scopes: Scope[], trust: "trusted" | "review" }, server: { authMode: "local-trust" | "required", mcpEnabled: boolean, painterEnabled: boolean, version: string } }`.
 - Errors: none beyond the generic ones
 
 #### `GET /api/v1/auth/clients` (List API clients)
@@ -882,6 +894,20 @@ Path parameters (all required):
 
 ### Projects
 
+#### `GET /api/v1/projects/{projectId}/detect-stack` (Guess a project's stack and test command)
+
+- Operation: `projects.detectStack`
+- Scope: `projects:read`
+- MCP tool: none (REST only)
+- CLI: `boof-runner projects detect-stack`
+- What it does: Reads a few well-known files of the project directory (package.json, lockfiles, pyproject.toml, Cargo.toml, go.mod; each at most 256 KB, never outside the directory) and reports a guessed stack and test command for the plan wizard. No model, no network, no side effects.
+- Success: HTTP 200 with `{ detected: string[], stack: string, testCommand: string }`.
+- Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `400 invalid_input`
+
+Path parameters (all required):
+
+- `projectId`: `kebab-id`, required; Project id (kebab-case)
+
 #### `GET /api/v1/projects` (List projects)
 
 - Operation: `projects.list`
@@ -889,7 +915,7 @@ Path parameters (all required):
 - MCP tool: `boof_list_projects`
 - CLI: `boof-runner projects list`
 - What it does: Lists the registered projects the client may access. Optional includeArchived adds archived ones. No side effects.
-- Success: HTTP 200 with `{ projects: { anthropicApiKeySet: boolean, archived: boolean, brief?: string, budget?: object, claudeAgent?: object, created: ISO-8601 string, currentBranch: string | null, defaultBase?: string, externalSteps?: object[], id: kebab-id, labels: string[], name: string, origin: object, paused: boolean, planDefaults?: object, planWriteBack: boolean, retries?: object, review?: object, roles?: object, updated: ISO-8601 string, workingDirectory: string, worktree?: object }[] }`.
+- Success: HTTP 200 with `{ projects: { anthropicApiKeySet: boolean, archived: boolean, brief?: string, budget?: object, claudeAgent?: object, created: ISO-8601 string, currentBranch: string | null, defaultBase?: string, externalSteps?: object[], id: kebab-id, labels: string[], name: string, origin: object, paused: boolean, planDefaults?: object, planWriteBack: boolean, profile?: kebab-id, retries?: object, review?: object, roles?: object, updated: ISO-8601 string, workingDirectory: string, worktree?: object }[] }`.
 - Errors: `403 forbidden_scope`, `400 invalid_input`
 
 Query parameters:
@@ -930,7 +956,7 @@ JSON body (unknown keys are rejected):
 - MCP tool: `boof_get_project`
 - CLI: `boof-runner projects get`
 - What it does: Returns one project by id, with currentBranch (the branch checked out in its working directory, null when detached). Input: projectId. No side effects.
-- Success: HTTP 200 with `{ anthropicApiKeySet: boolean, archived: boolean, brief?: string, budget?: { onExceed?: "pause" | "fail", perProjectDayUsd?: number, perTaskUsd?: number, perToolDayUsd?: { [key: string]: number } }, claudeAgent?: { auth: "gateway" | "project-key" }, created: ISO-8601 string, currentBranch: string | null, defaultBase?: string, externalSteps?: { at: "after-planner" | "after-developer" | "after-review", id: kebab-id, label: string, onFailure: "fail" | "continue", sendDiff: boolean, timeoutMs?: integer 10000..86400000, webhookPath: string, workflowId: string }[], id: kebab-id, labels: string[], name: string, origin: { client?: string, kind: "ui" | "cli" | "api" | "migration" }, paused: boolean, planDefaults?: { dontRules: string, doRules: string, stack: string, testCommand: string }, planWriteBack: boolean, retries?: { backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, transient?: integer >= 0 }, review?: { gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer }, roles?: { developer?: object, observer?: object, planner?: object, reviewer?: object }, updated: ISO-8601 string, workingDirectory: string, worktree?: { onDone?: "keep-branch" | "keep" | "delete", onFailure?: "keep" | "delete", root?: string } }`. The response has an `ETag` header.
+- Success: HTTP 200 with `{ anthropicApiKeySet: boolean, archived: boolean, brief?: string, budget?: { onExceed?: "pause" | "fail", perProjectDayUsd?: number, perTaskUsd?: number, perToolDayUsd?: { [key: string]: number } }, claudeAgent?: { auth: "gateway" | "project-key" }, created: ISO-8601 string, currentBranch: string | null, defaultBase?: string, externalSteps?: { at: "after-planner" | "after-developer" | "after-review", id: kebab-id, label: string, onFailure: "fail" | "continue", sendDiff: boolean, timeoutMs?: integer 10000..86400000, webhookPath: string, workflowId: string }[], id: kebab-id, labels: string[], name: string, origin: { client?: string, kind: "ui" | "cli" | "api" | "migration" }, paused: boolean, planDefaults?: { dontRules: string, doRules: string, stack: string, testCommand: string }, planWriteBack: boolean, profile?: kebab-id, retries?: { backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, transient?: integer >= 0 }, review?: { gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer }, roles?: { developer?: object, observer?: object, planner?: object, reviewer?: object }, updated: ISO-8601 string, workingDirectory: string, worktree?: { onDone?: "keep-branch" | "keep" | "delete", onFailure?: "keep" | "delete", root?: string } }`. The response has an `ETag` header.
 - Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `400 invalid_input`
 
 Path parameters (all required):
@@ -944,7 +970,7 @@ Path parameters (all required):
 - MCP tool: `boof_update_project`
 - CLI: `boof-runner projects update`
 - What it does: Changes project fields (name, brief, workingDirectory, paused, labels, per-project overrides; null clears an override). Inputs: projectId plus the fields to change. Rewrites project.json. externalSteps (n8n steps; null clears them) send task content to n8n, so a review-trust client gets 403 forbidden_trust.
-- Success: HTTP 200 with `{ anthropicApiKeySet: boolean, archived: boolean, brief?: string, budget?: { onExceed?: "pause" | "fail", perProjectDayUsd?: number, perTaskUsd?: number, perToolDayUsd?: { [key: string]: number } }, claudeAgent?: { auth: "gateway" | "project-key" }, created: ISO-8601 string, defaultBase?: string, externalSteps?: { at: "after-planner" | "after-developer" | "after-review", id: kebab-id, label: string, onFailure: "fail" | "continue", sendDiff: boolean, timeoutMs?: integer 10000..86400000, webhookPath: string, workflowId: string }[], id: kebab-id, labels: string[], name: string, origin: { client?: string, kind: "ui" | "cli" | "api" | "migration" }, paused: boolean, planDefaults?: { dontRules: string, doRules: string, stack: string, testCommand: string }, planWriteBack: boolean, retries?: { backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, transient?: integer >= 0 }, review?: { gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer }, roles?: { developer?: object, observer?: object, planner?: object, reviewer?: object }, updated: ISO-8601 string, workingDirectory: string, worktree?: { onDone?: "keep-branch" | "keep" | "delete", onFailure?: "keep" | "delete", root?: string } }`. The response has an `ETag` header.
+- Success: HTTP 200 with `{ anthropicApiKeySet: boolean, archived: boolean, brief?: string, budget?: { onExceed?: "pause" | "fail", perProjectDayUsd?: number, perTaskUsd?: number, perToolDayUsd?: { [key: string]: number } }, claudeAgent?: { auth: "gateway" | "project-key" }, created: ISO-8601 string, defaultBase?: string, externalSteps?: { at: "after-planner" | "after-developer" | "after-review", id: kebab-id, label: string, onFailure: "fail" | "continue", sendDiff: boolean, timeoutMs?: integer 10000..86400000, webhookPath: string, workflowId: string }[], id: kebab-id, labels: string[], name: string, origin: { client?: string, kind: "ui" | "cli" | "api" | "migration" }, paused: boolean, planDefaults?: { dontRules: string, doRules: string, stack: string, testCommand: string }, planWriteBack: boolean, profile?: kebab-id, retries?: { backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, transient?: integer >= 0 }, review?: { gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer }, roles?: { developer?: object, observer?: object, planner?: object, reviewer?: object }, updated: ISO-8601 string, workingDirectory: string, worktree?: { onDone?: "keep-branch" | "keep" | "delete", onFailure?: "keep" | "delete", root?: string } }`. The response has an `ETag` header.
 - Header `If-Match`: The ETag of GET /projects/{projectId} you last saw, e.g. W/"2026-10-01T00:00:00.000Z". A project that changed since answers 409 project_modified.
 - Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `400 invalid_input`, `409 project_modified`, `400 not_a_git_repo`, `403 forbidden_trust`, `403 project_root_not_allowed`
 
@@ -967,6 +993,7 @@ JSON body (unknown keys are rejected):
 - `paused`: `boolean`, optional
 - `planDefaults`: `{ dontRules?: string, doRules?: string, stack?: string, testCommand?: string } | null`, optional
 - `planWriteBack`: `boolean`, optional
+- `profile`: `kebab-id | null`, optional
 - `retries`: `{ backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, transient?: integer >= 0 } | null`, optional
 - `review`: `{ gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer } | null`, optional
 - `roles`: `{ developer?: { model: string, tool: string }, observer?: { model: string, tool: string }, planner?: { model: string, tool: string }, reviewer?: { model: string, tool: string } } | null`, optional
@@ -1109,13 +1136,34 @@ JSON body (unknown keys are rejected):
 - MCP tool: `boof_get_plan`
 - CLI: `boof-runner plans get`
 - What it does: Returns a plan with all goals, its version and mergeOrder (the final task branch of each goal in topological plan order). Inputs: projectId, planId. No side effects.
-- Success: HTTP 200 with `{ approvedBy?: { at: ISO-8601 string, principalId: string, version: integer >= 1 }, autoSync: boolean, bumpTo: "review" | "done", created: ISO-8601 string, description: string, goals: Goal[], id: kebab-id, mergeOrder: { branch: string, goalId: string, taskId: string }[], source: { client?: string, importedFrom?: string, kind: "ui" | "api" | "mcp" | "repo-import" }, status: "draft" | "active" | "archived", title: string, updated: ISO-8601 string, version: integer >= 1 }`. The response has an `ETag` header.
+- Success: HTTP 200 with `{ approvedBy?: { at: ISO-8601 string, principalId: string, version: integer >= 1 }, autoSync: boolean, bumpTo: "review" | "done", created: ISO-8601 string, description: string, draftTask?: { id: string, status: string }, goals: Goal[], id: kebab-id, mergeOrder: { branch: string, goalId: string, taskId: string }[], source: { client?: string, importedFrom?: string, kind: "ui" | "api" | "mcp" | "repo-import" }, status: "draft" | "active" | "archived", title: string, updated: ISO-8601 string, version: integer >= 1 }`. The response has an `ETag` header.
 - Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `404 plan_not_found`, `400 invalid_input`
 
 Path parameters (all required):
 
 - `projectId`: `kebab-id`, required; Project id (kebab-case)
 - `planId`: `kebab-id`, required; Plan id (kebab-case)
+
+#### `POST /api/v1/projects/{projectId}/plans/{planId}/draft` (Have an agent draft the goals of a plan)
+
+- Operation: `plans.draftGoals`
+- Scope: `tasks:write`
+- MCP tool: none (REST only)
+- CLI: `boof-runner plans draft-goals`
+- What it does: Queues a plan-draft task: the chosen tool reads the repository and writes the goals of a draft plan, which replace the plan's goals when the task finishes (only if the plan is still the same draft). Inputs: projectId, planId, tool, model, optional note. Refused with 409 draft_in_progress while another draft task of the plan is pending, running or waiting for answers, 400 tool_not_installed for a tool that is not installed, 409 plan_not_draft for a plan that is not a draft. Needs tasks:write and plans:write. Review-trust clients are refused.
+- Success: HTTP 202 with `{ plan: Plan, task: { id: string, status: string } }`.
+- Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `404 plan_not_found`, `400 invalid_plan`
+
+Path parameters (all required):
+
+- `projectId`: `kebab-id`, required; Project id (kebab-case)
+- `planId`: `kebab-id`, required; Plan id (kebab-case)
+
+JSON body (unknown keys are rejected):
+
+- `model`: `string`, required; max length 200
+- `note`: `string`, optional; max length 4000
+- `tool`: `string`, required; max length 100
 
 #### `PUT /api/v1/projects/{projectId}/plans/{planId}` (Update a plan)
 
@@ -1869,6 +1917,7 @@ Query parameters:
 
 JSON body (unknown keys are rejected):
 
+- `activeProfile`: `kebab-id | null`, optional
 - `budget`: `{ onExceed?: "pause" | "fail", perDayUsd?: number, perProjectDayUsd?: number, perTaskUsd?: number, perToolDayUsd?: { [key: string]: number }, timezone?: string }`, optional
 - `defaultProject`: `kebab-id | null`, optional
 - `expectedUpdated`: `string`, optional; The settings ETag you last saw (HTTP: If-Match). A stale value is refused with 409 settings_modified. Omit it for an unconditional write; max length 100
@@ -1877,11 +1926,14 @@ JSON body (unknown keys are rejected):
 - `owlish`: `{ healthGate?: "pause" | "warn" | "off", url: string } | null`, optional
 - `owlishAgentKey`: `string | null`, optional; An api-only better-ccflare key that claude-agent processes receive as ANTHROPIC_API_KEY; boof keeps the admin client key to itself. Write-only: stored beside the client key (owlish/secrets.json, mode 0600) and never returned. null removes the stored key (BOOF_OWLISH_AGENT_KEY, when set, still wins)
 - `owlishApiKey`: `string | null`, optional; boof's better-ccflare client key. Write-only: stored apart from settings.json (owlish/secrets.json, mode 0600) and never returned. null removes the stored key (BOOF_OWLISH_API_KEY, when set, still wins)
+- `painter`: `{ enabled: boolean }`, optional
+- `profiles`: `{ id: kebab-id, maxFixRounds?: integer 0..10, name: string, roles: { developer: object, observer?: object | null, planner: object | null, reviewer: object | null } }[]`, optional; max 20 item(s)
 - `projectsRoot`: `string | null`, optional
 - `retries`: `{ backoffMs?: (integer >= 0)[], idleTimeoutMs?: integer, poolWaitMs?: integer, transient?: integer >= 0 }`, optional
 - `review`: `{ gate?: boolean, maxFixRounds?: integer >= 0, maxInlineDiffBytes?: integer }`, optional
 - `roles`: `{ developer: { model: string, tool: string }, observer?: { model: string, tool: string }, planner: { model: string, tool: string }, reviewer: { model: string, tool: string } }`, optional
-- `runner`: `{ agentEnv?: string[], concurrency?: integer >= 1, enabled?: boolean, inheritMcpServers?: boolean }`, optional
+- `runner`: `{ agentEnv?: string[], concurrency?: integer >= 1, enabled?: boolean, inheritMcpServers?: boolean, sandbox?: { denyTcpPorts?: (integer 1..65535)[], mode?: "off" | "enforce", readPaths?: string[], writePaths?: string[] } }`, optional
+- `updates`: `{ check: boolean }`, optional
 - `worktree`: `{ onDone?: "keep-branch" | "keep" | "delete", onFailure?: "keep" | "delete", root?: string }`, optional
 
 #### `GET /api/v1/health` (Tool health)
@@ -1967,7 +2019,7 @@ JSON body (unknown keys are rejected):
 - MCP tool: `boof_get_runner`
 - CLI: `boof-runner runner status`
 - What it does: Returns whether the runner is enabled and its concurrency. No input. No side effects.
-- Success: HTTP 200 with `{ agentAuth: { allowed: boolean, projectId: string, reason: string | null, roles: ("planner" | "developer" | "observer" | "reviewer")[], via: "gateway" | "project-key" | null }[], budgetExceeded: { exceeded: boolean, limitUsd: number | null, remainingUsd: number | null, scope: string, spentUsd: number }[], concurrency: integer, enabled: boolean, pool: { configured: integer | null, nextAvailableAt: string | null, paused: integer | null, rateLimited: integer | null, reason: string | null, routable: integer | null, status: "absent" | "unreachable" | "ok" | "degraded" | "unhealthy", usageExhausted: integer | null } }`.
+- Success: HTTP 200 with `{ agentAuth: { allowed: boolean, projectId: string, reason: string | null, roles: ("planner" | "developer" | "observer" | "reviewer")[], via: "gateway" | "project-key" | null }[], budgetExceeded: { exceeded: boolean, limitUsd: number | null, remainingUsd: number | null, scope: string, spentUsd: number }[], concurrency: integer, enabled: boolean, pool: { configured: integer | null, nextAvailableAt: string | null, paused: integer | null, rateLimited: integer | null, reason: string | null, routable: integer | null, status: "absent" | "unreachable" | "ok" | "degraded" | "unhealthy", usageExhausted: integer | null }, sandbox: { backend: "none" | "linux" | "darwin", mode: "off" | "enforce", offer: boolean, reason: string, state: "off" | "ok" | "unavailable" } }`.
 - Errors: `403 forbidden_scope`
 
 #### `GET /api/v1/runner/status` (Runner and queue status)
@@ -2069,6 +2121,23 @@ JSON body (unknown keys are rejected):
 Path parameters (all required):
 
 - `commandId`: `kebab-id`, required; Command template id
+
+### harnesses
+
+#### `GET /api/v1/harnesses` (Installed coding agents)
+
+- Operation: `harnesses.status`
+- Scope: `settings:read`
+- MCP tool: none (REST only)
+- CLI: `boof-runner harnesses status`
+- What it does: Reports which coding-agent tools (harnesses) are installed on the computer that runs boof: for each tool whether it was found, its version and path, and whether it was found off PATH (foundOffPath). Also anyInstalled. Free: it looks for the program and asks it for `--version`; it never sends a prompt. The result is cached for five minutes; `refresh` always re-checks. With `forProject` (a project id), a tool that is installed but cannot start for that project carries startBlock, the reason. Needs settings:read.
+- Success: HTTP 200 with `{ anyInstalled: boolean, anyReady: boolean, checkedAt: string, checks: { fixHint?: string, fixPage?: "agents" | "gateway" | "projects" | "sandbox" | "general", id: "agents" | "gateway" | "projectsRoot" | "git" | "dataRoot" | "sandbox", label: string, message: string, note?: string, status: "pass" | "warn" | "fail" }[], gateway: { message: string, status: "absent" | "unreachable" | "ok" | "degraded" | "unhealthy" }, tools: { [key: string]: { displayName: string, fixHint?: string, fixPage?: "agents" | "gateway" | "projects" | "sandbox" | "general", foundOffPath?: string, installed: boolean, message: string, path?: string, ready: boolean, readyReason: string, startBlock?: string, version?: string } } }`.
+- Errors: `403 forbidden_scope`, `400 invalid_input`
+
+Query parameters:
+
+- `refresh`: `boolean`, optional
+- `forProject`: `string`, optional
 
 ### Account pool (better-ccflare)
 
@@ -2354,7 +2423,7 @@ JSON body (unknown keys are rejected):
 - MCP tool: none (REST only)
 - CLI: `boof-runner concierge status`
 - What it does: Gets assistant availability and the current conversation for a project. Inputs: projectId. No side effects.
-- Success: HTTP 200 with `{ available: boolean, conversation: { id: string, messages: integer, pending: object[], spentUsd: number } | null, limits: { messagesPerMinute: integer, perConversationUsd: number, perMessageUsd: number }, model: string, reason: string | null, via: "gateway" | "project-key" | null }`.
+- Success: HTTP 200 with `{ available: boolean, conversation: { id: string, messages: integer, pending: object[], spentUsd: number } | null, limits: { messagesPerMinute: integer, perConversationUsd: number, perMessageUsd: number }, model: string, reason: string | null, via: "gateway" | "project-key" | "claude-code" | null }`.
 - Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `400 invalid_input`
 
 Path parameters (all required):
@@ -2424,6 +2493,26 @@ Path parameters (all required):
 Path parameters (all required):
 
 - `projectId`: `kebab-id`, required; Project id (kebab-case)
+
+### painter
+
+#### `POST /api/v1/projects/{projectId}/painter` (Run Painter)
+
+- Operation: `painter.run`
+- Scope: `painter:read`
+- MCP tool: `boof_run_painter`
+- CLI: `boof-runner painter run`
+- What it does: Reads or refreshes a private, source-bound Painter snapshot, inspects connections and evidence, compares a task's verified committed base and head, or saves your layout and notes. Every request needs projects:read and painter:read plus project access; paint needs trusted painter:refresh, save needs trusted painter:edit, excerpts need trusted painter:source, and task comparisons need tasks:read. Task history is read from local Git objects without checkout or patch text. Module queries: view {at,scope:"overview"|sectionId,density?:all|strongest|selected,selectedIds?:string[]} returns projection {scope,ancestors,cards,boundaries,bundles,totalBundles,hiddenBundles,density,limits}. Cards have id,kind:module|group|file,label,purpose,fileCount,taskSummary,incoming,outgoing and optional path,role,automatic. Every card also has tree metadata displayParentId (the requested scope, including a sec_auto_ group),ownerParentId (semantic section parent, direct owner for a file, null at project level),childCount (immediate display children after grouping),semanticChildCount and directFileCount (fileCount stays the distinct descendant count); the projection has scopeSummary {id,kind:project|module|group,label,ownerParentId,childCount,semanticChildCount,directFileCount,fileCount}. includeRelationships:false skips bundles and boundaries (projection.relationshipsIncluded:false). Dependency summaries use view with presentation:"dependencies" and exactly one shape. Matrix {at,presentation,scope:"overview"|sectionId,axisIds:string[1..64],cursor?}: axisIds must be a disjoint complete partition of the scope's owned files (sections, groups or file ids; empty modules allowed; unowned root files are outside) and returns {presentation,query:"matrix",scope,digest,axes:[{id,kind,label,fileCount}],totalPairs,totalRelations,pageSize:256,rows:[{fromId,toId,relationCount,operationCount,siteCount,channels}],nextCursor?}; rows are the ordered nonzero cells (row uses column, diagonals omitted) in axis order. Neighbours {at,presentation,targetId:sectionId|groupId|fileId,direction:uses|usedBy,cursor?} return {presentation,query:"neighbors",targetId,direction,digest,totalNeighbors,totalRelations,pageSize:50,rows:[{neighborId,kind:module|file,label,path?,ancestry:[{id,label}],relationCount,operationCount,siteCount,channels}],nextCursor?} over the disjoint partition of everything outside the target along its ancestor path (sibling modules and directly owned files at every level, plus unowned files), sorted modules then files by NFC-lowercase label or path then id. Cursors bind publication, owner revision, query and digest. Boundaries have id,kind:boundary|more,label,sectionIds,incoming,outgoing. Bundles have id,fromId,toId,relationIds,relationCount,operationCount,siteCount,channels. Caps: overview 12 cards/no boundaries; interiors 12+4; Strongest 12 bundles. Section detail uses {action:section,at,sectionId}. Files uses {action:files,at,scope?,category?:all|application|project,term?,pageSize?:1..200,cursor?}; returns items,total,nextCursor. Connection accepts section/file/proxy endpoints and scope for proxies; pair accepts section/node endpoints; impact accepts sectionId; search accepts scope. Pages bind publication, owner revision and filters. Declaration is version 1 {modules:[{id,name,purpose,parentId?,bindings:string[]}]}, 256 KiB maximum. The equivalent nested form is {version:1,sections:[{id,name,purpose,folders?:string[],children?:Section[]}]}. Invalid/changed metadata is reported as moduleDeclaration without replacing owner metadata. Draft changes (owner-private, no model, no source change): draftGet {at}; draftPreview {at,batch?}; draftSave {at,expectedRevision,batch|null}; draftSubmit {at,batchId,expectedRevision,reviewedScopeDigest,expectedOwnerRevision?,idempotencyKey?}. A batch is {batchId,title?,prompt,writeFileIds,contextFileIds,verify[],intents[]}; intents are addModule, renameCode, split, merge, moveFile, moveModule, addArrow, deleteArrow, deleteCode and prompt. Save and preview return scope {willChange,contextOnly,verify:{commands,tests},targetSectionIds,relationIds,proposedEndpoints,summary,issues,digest}; save/get/preview also return stale {source,ownerRevision,declaration} and difference. draftSave needs trusted painter:edit and answers 409 painter_edit_conflict for a stale draft revision. draftSubmit needs painter:edit and tasks:write and creates exactly one draft task per batchId (never queued); a retry returns the same taskId with replayed:true. A rejected submit is HTTP 200 {submitted:false,reason:invalid|scope_changed|owner_stale|scope_too_large|prompt_too_large,scope,issues,difference}. The task association {batchId,taskId,targetSectionIds,files,relationIds,proposedEndpoints,reviewedScope} is stored durably and is not limited by task labels. Cards and bundles carry taskSummary {state:none|draft|queued|running|needs_input|failed|done,total,counts,taskIds,inherited?,legacy?} rolled up from descendants with ids de-duplicated (unavailable without tasks:read). No model is called.
+- Success: HTTP 200 with `{ action: string, result: { [key: string]: any } }`.
+- Errors: `403 forbidden_scope`, `403 forbidden_project`, `404 project_not_found`, `400 invalid_input`, `404 painter_disabled`, `404 painter_publication_missing`, `409 painter_publication_stale`, `409 painter_publication_invalid`, `409 painter_evidence_stale`, `409 painter_edit_conflict`, `409 painter_edit_target_stale`, `413 painter_response_too_large`, `503 painter_worker_unavailable`
+
+Path parameters (all required):
+
+- `projectId`: `kebab-id`, required; Project id (kebab-case)
+
+JSON body (unknown keys are rejected):
+
+- `request`: `{ action: "status" } | { action: "follow", enabled: boolean } | { action: "paint", mode: "check" | "rebuild" } | { action: "view", at: string, axisIds?: (string | string)[], cursor?: string, density?: "all" | "strongest" | "selected", direction?: "uses" | "usedBy", includeRelationships?: boolean, inside?: string, mode?: "systems" | "packages" | "files", presentation?: "dependencies", scope?: "overview" | string, selectedIds?: string[], servicesOnly?: boolean, targetId?: string | string } | { action: "section", at: string, sectionId: string } | { action: "files", at: string, category?: "all" | "application" | "project", cursor?: string, pageSize?: integer 1..200, scope?: "overview" | string, term?: string } | { action: "node", at: string, cursor?: string, nodeId: string, section: "summary" | "inside" | "uses" | "usedBy" | "tests" | "removed" } | { action: "connection", at: string, cursor?: string, fromId: string | string | string, relationId?: string, scope?: "overview" | string, toId: string | string | string } | { a: string | string, action: "pair", at: string, b: string | string, depth?: integer 1..5 } | { action: "impact", at: string, depth?: integer 1..10, nodeId?: string, relationId?: string, sectionId?: string } | { action: "search", at: string, cursor?: string, scope?: "overview" | string, term: string } | { action: "coverage", at: string } | { action: "evidence", at: string, evidenceId: string, excerpt?: boolean } | { action: "changes", taskId: kebab-id } | { action: "save", at: string, expectedRevision: integer >= 0, patch: { kind: "sections", sections: object[] } | { kind: "section", op: "upsert", section: object } | { id: string, kind: "section", op: "delete" } | { note?: string | null, pinned?: boolean, scope: string, target: string, x?: integer -1000000..1000000, y?: integer -1000000..1000000 } | { reset: true, scope: string, target: string } } | { action: "prompt", at: string, targets: string[], text: string } | { action: "draftGet", at: string } | { action: "draftPreview", at: string, batch?: { batchId: string, contextFileIds: string[], intents: (object | object | object | object | object | object | object | object | object | object)[], prompt: string, title?: string, verify: string[], writeFileIds: string[] } } | { action: "draftSave", at: string, batch: { batchId: string, contextFileIds: string[], intents: (object | object | object | object | object | object | object | object | object | object)[], prompt: string, title?: string, verify: string[], writeFileIds: string[] } | null, expectedRevision: integer >= 0 } | { action: "draftSubmit", at: string, batchId: string, expectedOwnerRevision?: integer >= 0, expectedRevision: integer >= 0, idempotencyKey?: string, reviewedScopeDigest: string } | { action: "reattach", at: string, expectedRevision: integer >= 0, from: string, to: string } | { action: "undoReattach", at: string, expectedRevision: integer >= 0, undo: { edit: object, from: string, to: string } }`, required
 
 ### Event stream
 

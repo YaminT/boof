@@ -6,8 +6,18 @@ import { assertStagedNative } from "./staged-native.mjs";
 const desktop = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const app = join(desktop, "build", "app");
 const main = join(app, "main.js");
-if (!existsSync(main) || !existsSync(join(desktop, "dist", "main.js"))) {
+const painterWorker = join(app, "painter-worker.cjs");
+if (
+  !existsSync(main) ||
+  !existsSync(join(desktop, "dist", "main.js")) ||
+  !existsSync(painterWorker)
+) {
   throw new Error(`desktop build or staged app is missing (expected ${main} and dist/main.js)`);
+}
+
+const workerContents = readFileSync(painterWorker, "utf8");
+if (!workerContents.includes("typescript")) {
+  throw new Error(`staged Painter worker does not contain its parser bundle: ${painterWorker}`);
 }
 
 function walk(path) {

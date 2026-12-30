@@ -3,6 +3,7 @@ import { api, ApiError } from "../api.js";
 import type { TaskDiff } from "../api-types.js";
 import { gitCommands, parseFilePatch, splitPatch } from "../diff-parse.js";
 import { cn } from "@/lib/utils";
+import { formatRoute } from "../lib/route.js";
 
 const STATUS_MARK: Record<TaskDiff["files"][number]["status"], string> = {
   added: "A",
@@ -136,23 +137,29 @@ export function ChangesPanel({
   taskId,
   status,
   tick,
+  selectedPath,
 }: {
   projectId: string;
   taskId: string;
   status: string;
   /** Bumped by the parent on live events so a running task's changes refresh. */
   tick: number;
+  selectedPath?: string;
 }) {
   const [diff, setDiff] = useState<TaskDiff | null>(null);
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [repo, setRepo] = useState<string | undefined>(undefined);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(selectedPath ?? null);
   // Patches by file: split out of the whole-diff patch, or fetched per file.
   const [patches, setPatches] = useState<Record<string, { patch: string; truncated: boolean }>>({});
   const [loadingFile, setLoadingFile] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const seq = useRef(0);
+
+  useEffect(() => {
+    if (selectedPath) setSelected(selectedPath);
+  }, [selectedPath]);
 
   useEffect(() => {
     void api
@@ -175,7 +182,11 @@ export function ChangesPanel({
       }
       setPatches(next);
       setSelected((cur) =>
-        cur && d.files.some((f) => f.path === cur) ? cur : (d.files[0]?.path ?? null),
+        selectedPath && d.files.some((f) => f.path === selectedPath)
+          ? selectedPath
+          : cur && d.files.some((f) => f.path === cur)
+            ? cur
+            : (d.files[0]?.path ?? null),
       );
     } catch (e) {
       if (mine !== seq.current) return;
@@ -187,7 +198,7 @@ export function ChangesPanel({
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [projectId, taskId]);
+  }, [projectId, taskId, selectedPath]);
 
   // Load on open and on every status change; a running task refreshes on live events (debounced).
   useEffect(() => {
@@ -269,7 +280,18 @@ export function ChangesPanel({
             → <code title={diff.head.sha}>{branch}</code>
           </span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <a
+            className="rounded-md border border-line px-2.5 py-1 text-[length:var(--text-meta)] font-semibold text-accent-brand underline"
+            href={formatRoute({
+              name: "painter",
+              pid: projectId,
+              selection: { kind: "overview" },
+              context: { task: taskId, side: "after" },
+            })}
+          >
+            Map changes
+          </a>
           <CopyButton label="Copy branch name" text={branch} />
           <CopyButton label="Copy git commands" text={cmds} />
         </div>

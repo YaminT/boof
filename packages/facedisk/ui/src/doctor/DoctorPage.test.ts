@@ -37,8 +37,10 @@ const state = (over: Partial<HarnessesState>): HarnessesState => ({
   refresh: () => {},
   ...over,
 });
-const html = (h: HarnessesState, pid: string | null = "alpha") =>
-  renderToStaticMarkup(createElement(DoctorPage, { harnesses: h, pid, onContinue: () => {} }));
+const html = (h: HarnessesState, pid: string | null = "alpha", onBrowsePainter?: () => void) =>
+  renderToStaticMarkup(
+    createElement(DoctorPage, { harnesses: h, pid, onContinue: () => {}, onBrowsePainter }),
+  );
 
 describe("DoctorPage", () => {
   it("says All set and offers Back to boof when an agent is ready and every check passes", () => {
@@ -81,6 +83,14 @@ describe("DoctorPage", () => {
     expect(out).not.toContain("Back to boof");
     expect(out).toContain("Cannot run tasks yet: no coding agent is ready");
     expect(out).toContain("installed, not ready");
+  });
+
+  it("offers the project map only when App has confirmed the agent-only exception", () => {
+    const blocked = state({ status: status(false, [check({ id: "agents", status: "fail" })]) });
+    expect(html(blocked)).not.toContain("Browse project map");
+    expect(html(blocked, "alpha", () => {})).toContain("Browse project map");
+    const gitFailure = state({ status: status(false, [check({ id: "git", status: "fail" })]) });
+    expect(html(gitFailure)).not.toContain("Browse project map");
   });
 
   it("blocks when the server reports git as a hard failure even with an agent ready", () => {

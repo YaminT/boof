@@ -25,6 +25,7 @@ import { isLoopbackHost } from "./middleware/auth.js";
 import { pruneAudit } from "./middleware/audit.js";
 import { IdempotencyStore, TaskService } from "../api/index.js";
 import { DataWatcher } from "./watch.js";
+import { closePainterServices } from "../painter/service.js";
 import { createSelfUrlCheck } from "./self-url.js";
 import { N8nClient } from "../n8n/client.js";
 import { N8nWatcher } from "../n8n/watcher.js";
@@ -300,6 +301,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     isSelfUrl,
     stop: async () => {
       clearInterval(pruneTimer);
+      closePainterServices(service);
       await dispatcherGate.stop();
       await watcher.stop();
       await new Promise<void>((resolve) => {

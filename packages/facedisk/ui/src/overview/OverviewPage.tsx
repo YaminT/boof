@@ -17,6 +17,9 @@ import { NoAgentCard } from "./NoAgentCard.js";
 import { NowLane } from "./NowLane.js";
 import { RecentList } from "./RecentList.js";
 import { SpendBar } from "./SpendBar.js";
+import { ProjectPageSwitcher } from "../shell/ProjectPageSwitcher.js";
+import { usePainterEnabled } from "../lib/painter-capability.js";
+import { formatRoute } from "../lib/route.js";
 
 /** The landing page of a project: what runs, what needs the user and what finished. */
 export function OverviewPage({
@@ -33,6 +36,7 @@ export function OverviewPage({
   /** The shared readiness state (App's), so the widget adds no request. */
   harnesses: HarnessesState;
 }) {
+  const painterOn = usePainterEnabled(pid);
   const actions = useTaskActions(pid, data, navigate);
   const focus = useFocusMode("overview");
   const groups = useMemo(() => groupTasks(data.tasks, data.plans), [data.tasks, data.plans]);
@@ -44,12 +48,21 @@ export function OverviewPage({
   return (
     <div className="flex flex-col gap-6">
       <header>
+        <ProjectPageSwitcher pid={pid} current="overview" />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="m-0 flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--text-page)] font-semibold">
             {project?.name ?? pid}
             {project?.paused && <TonePill tone="neutral">Paused</TonePill>}
           </h1>
           <FocusToggle mode={focus.mode} onToggle={focus.toggle} />
+          {painterOn && (
+            <a
+              className="focus-ring rounded-lg border border-line bg-surface px-3 py-2 text-[length:var(--text-row)] font-medium"
+              href={formatRoute({ name: "painter", pid, selection: { kind: "overview" } })}
+            >
+              Open Painter
+            </a>
+          )}
         </div>
         {project?.workingDirectory && (
           <p className="mt-1 mb-0 font-mono text-[length:var(--text-meta)] text-ink-muted">

@@ -6,18 +6,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MockTool, ToolRegistry } from "@boof/runner";
-import { AuthStore, SCOPES, type Scope } from "@boof/heart";
+import { MCP_REVIEW_SCOPES } from "@boof/heart-server";
+import { AuthStore, type Scope } from "@boof/heart";
 import { mcpCommand, MCP_HELP } from "./mcp-cli.js";
-
-/** The scopes a review-trust MCP host is told to request: every scope except the administrator's. */
-const REVIEW_SCOPES = SCOPES.filter(
-  (s) => s !== "admin" && s !== "auth:admin" && s !== "settings:write",
-);
 
 const CLIENT_REQUIRED = [
   "boof-runner mcp needs --client <id>. Keyless MCP was removed (agent containment).",
   "Create a review-trust client once, then use it:",
-  `  boof-runner auth add --name mcp-host --scopes ${REVIEW_SCOPES.join(",")} --trust review`,
+  `  boof-runner auth add --name mcp-host --scopes ${MCP_REVIEW_SCOPES.join(",")} --trust review`,
   "  boof-runner mcp --client <the printed id> [--project <id>]",
   "For the administration tools, create a trusted client with the admin scope instead.",
 ].join("\n");
@@ -216,7 +212,7 @@ describe("boof-runner mcp over stdio", () => {
     const { ProjectStore, execCommand } = await import("@boof/heart");
     const reviewId = await makeClient({
       name: "mcp-host",
-      scopes: [...REVIEW_SCOPES],
+      scopes: [...MCP_REVIEW_SCOPES],
       trust: "review",
     });
     const adminId = await makeClient({ name: "mcp-admin", scopes: ["admin"], trust: "trusted" });
@@ -323,10 +319,7 @@ describe("mcpCommand", () => {
     expect(res.code).toBe(3);
     expect(res.stdout).toBe("");
     expect(res.stderr).toContain(CLIENT_REQUIRED);
-    const { MCP_REVIEW_SCOPES } = await import("@boof/heart-server");
-    expect(res.stderr).toContain(
-      `--scopes ${(MCP_REVIEW_SCOPES as readonly string[]).join(",")} --trust review`,
-    );
+    expect(res.stderr).toContain(`--scopes ${MCP_REVIEW_SCOPES.join(",")} --trust review`);
   }, 30000);
 
   it("mcp --admin exits 3 with the trusted-admin hint", async () => {

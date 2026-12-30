@@ -23,6 +23,7 @@ import { ThemeMenu } from "./ThemeMenu.js";
 import { inboxCount, inboxGroups } from "../lib/inbox.js";
 import { groupTasks } from "../lib/task-groups.js";
 import { navKey, type NavCounts, type NavKey } from "./nav.js";
+import { usePainterEnabled, storiesHref } from "../lib/painter-capability.js";
 
 const OPEN_STATUSES = new Set(["draft", "pending", "running", "action"]);
 
@@ -42,6 +43,8 @@ function restoreMoreFocus() {
 export function conciergeContextOf(route: Route | null): ConciergeContext | null {
   if (!route || route.name === "home") return null;
   switch (route.name) {
+    case "painter":
+      return null;
     case "task":
       return { screen: "task", taskId: route.taskId };
     case "wizard":
@@ -83,6 +86,8 @@ export function AppShell({
   const [adding, setAdding] = useState(false);
   const [searching, setSearching] = useState(false);
   const pid = selected?.id ?? null;
+  const painterIsEnabled = usePainterEnabled(pid ?? undefined);
+  const stories = storiesHref();
   const epics = useEpics(pid, data.tasks);
   // The hierarchy actions apply to the task on screen (not to a new, unsaved one).
   const currentTask =
@@ -119,6 +124,7 @@ export function AppShell({
     currentTask,
     resetAssistant,
     agentBlocked,
+    painterEnabled: painterIsEnabled,
     mode: "toast",
   });
   const consoleActions = useCommandActions({
@@ -131,6 +137,7 @@ export function AppShell({
     currentTask,
     resetAssistant,
     agentBlocked,
+    painterEnabled: painterIsEnabled,
     mode: "throw",
   });
   const counts: NavCounts = {
@@ -151,6 +158,8 @@ export function AppShell({
     if (key === "home") return navigate({ name: "home" });
     if (key === "inbox") return navigate({ name: "inbox" });
     if (!pid) return;
+    if (key === "painter")
+      return navigate({ name: "painter", pid, selection: { kind: "overview" } });
     if (key === "settings") return navigate({ name: "settings", pid, page: "project" });
     navigate({ name: key, pid });
   };
@@ -174,11 +183,14 @@ export function AppShell({
   return (
     <RunnerOverviewContext.Provider value={runner}>
       <TooltipProvider>
-        <div className="flex min-h-screen bg-page font-sans text-ink">
+        <div
+          className={`flex bg-page font-sans text-ink ${route?.name === "painter" ? "h-dvh overflow-hidden" : "min-h-screen"}`}
+        >
           <Rail
             active={navKey(route)}
             counts={counts}
             go={go}
+            painterEnabled={painterIsEnabled}
             projectMenu={projectMenu()}
             footer={
               <>
@@ -187,7 +199,9 @@ export function AppShell({
               </>
             }
           />
-          <div className="flex min-w-0 flex-1 flex-col px-4 min-[720px]:px-8">
+          <div
+            className={`flex min-w-0 flex-1 flex-col px-4 min-[720px]:px-8 ${route?.name === "painter" ? "min-h-0" : ""}`}
+          >
             <div className="flex h-11 items-center min-[720px]:hidden">
               <HomeLink />
             </div>
@@ -199,7 +213,13 @@ export function AppShell({
               needsYou={counts.inbox}
               harnesses={harnesses}
             />
-            <main className="mx-auto w-full max-w-[1320px] min-w-0 flex-1 pt-6 pb-8 min-[720px]:pb-12">
+            <main
+              className={
+                route?.name === "painter"
+                  ? "mx-auto flex min-h-0 w-full min-w-0 flex-1 flex-col pt-2 pb-14 min-[720px]:pb-2"
+                  : "mx-auto w-full max-w-[1320px] min-w-0 flex-1 pt-6 pb-8 min-[720px]:pb-12"
+              }
+            >
               {children}
             </main>
             <CommandConsole actions={consoleActions.actions} assistant={assistant} />
@@ -208,8 +228,17 @@ export function AppShell({
             active={navKey(route)}
             counts={counts}
             go={go}
+            painterEnabled={painterIsEnabled}
             moreContent={(close) => (
               <>
+                {painterIsEnabled && stories && (
+                  <a
+                    href={stories}
+                    className="focus-ring flex h-9 items-center rounded-lg px-2 text-[length:var(--text-body)] text-ink-muted hover:bg-accent hover:text-ink"
+                  >
+                    Stories
+                  </a>
+                )}
                 <SearchButton
                   onClick={() => {
                     close();

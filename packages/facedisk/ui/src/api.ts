@@ -34,6 +34,8 @@ import type {
   N8nUpdateInput,
   N8nUpdateResult,
   N8nWorkflowsResult,
+  PainterRequest,
+  PainterResult,
 } from "./api-types.js";
 import { parseSse } from "./lib/concierge-stream.js";
 import type { RunnerOverview } from "./lib/topbar.js";
@@ -103,7 +105,12 @@ function rememberInstance(res: Response, sent: boolean): void {
   if (res.ok && sent) noteInstanceHeader(res.headers.get("X-Boof-Instance"));
 }
 
-async function http<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+async function http<T>(
+  path: string,
+  init?: RequestInit,
+  retried = false,
+  invalidate = true,
+): Promise<T> {
   const auth = await authForRequest();
   const res = await fetch(path, {
     credentials: "same-origin",
@@ -112,12 +119,12 @@ async function http<T>(path: string, init?: RequestInit, retried = false): Promi
   });
   rememberInstance(res, auth.sent !== undefined);
   // A write may change what the cached reads returned.
-  if (init?.method && init.method.toUpperCase() !== "GET") invalidateCache();
+  if (invalidate && init?.method && init.method.toUpperCase() !== "GET") invalidateCache();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     // The key changed while this request was in flight (a rotation): try once with the new one.
     if (res.status === 401 && !retried && auth.sent !== getToken())
-      return http<T>(path, init, true);
+      return http<T>(path, init, true, invalidate);
     return failure(res, data, auth.sent);
   }
   return data as T;
@@ -458,6 +465,31 @@ export const api = {
       ),
     ).then((r) => r.projects),
   getProject: (pid: string) => http<ProjectView>(P(pid)),
+  /** One authenticated Painter operation. Read-only POST actions do not clear unrelated cached data. */
+  runPainter: <T = Record<string, unknown>>(
+    pid: string,
+    request: PainterRequest,
+    signal?: AbortSignal,
+  ) => {
+    const readOnly =
+      [
+        "status",
+        "view",
+        "node",
+        "connection",
+        "pair",
+        "impact",
+        "search",
+        "coverage",
+        "evidence",
+      ].includes(request.action) && !(request.action === "evidence" && request.excerpt);
+    return http<PainterResult<T>>(
+      `${P(pid)}/painter`,
+      { method: "POST", body: JSON.stringify({ request }), signal },
+      false,
+      !readOnly,
+    );
+  },
   createProject: (input: CreateProjectInput) =>
     http<Project>(`${V1}/projects`, { method: "POST", body: JSON.stringify(input) }),
   updateProject: (pid: string, patch: ProjectPatch & { anthropicApiKey?: string | null }) =>

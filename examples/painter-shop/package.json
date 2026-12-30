@@ -1,0 +1,11 @@
+{
+  "name": "painter-shop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Painter Shop: a small in-memory shop library used as the Painter sample project.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p . --noEmit"
+  }
+}

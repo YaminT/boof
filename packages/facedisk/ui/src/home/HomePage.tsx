@@ -9,6 +9,7 @@ import { SetupCheckWidget } from "../doctor/SetupCheckWidget.js";
 import type { HarnessesState } from "../useHarnesses.js";
 import { ProjectCard, ProjectCardSkeleton } from "./ProjectCard.js";
 import { useTaskTitles } from "./useTaskTitles.js";
+import { usePainterEnabled } from "../lib/painter-capability.js";
 
 /**
  * The first page: the Doctor widget, every project with its progress, and a one-line summary. It
@@ -27,6 +28,7 @@ export function HomePage({
   reloadProjects: () => Promise<void>;
 }) {
   const runner = useSharedRunnerOverview();
+  const painterIsEnabled = usePainterEnabled();
   const overview = runner?.overview ?? null;
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<Project[]>([]);
@@ -117,6 +119,7 @@ export function HomePage({
                     runningTitle={first ? titleOf(`${card.project.id}/${first}`) : null}
                     paused={row?.paused ?? card.project.paused}
                     progressPending={progressPending}
+                    painterEnabled={painterIsEnabled}
                     busy={busy === card.project.id}
                     onTogglePause={() => void togglePause(card, row?.paused ?? card.project.paused)}
                   />

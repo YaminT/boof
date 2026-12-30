@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./.tsc-typecheck",
+    "rootDir": "./src",
+    "composite": true
+  },
+  "include": ["src/**/*.ts"]
+}

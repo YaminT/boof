@@ -1,0 +1,97 @@
+{
+  "evidence": [
+    {
+      "id": "v_client",
+      "role": "caller",
+      "path": "packages/facedisk/ui/src/api.ts",
+      "start": [246, 1],
+      "end": [246, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1",
+      "symbol": "api.getTaskDiff"
+    },
+    {
+      "id": "v_fetch",
+      "role": "caller",
+      "path": "packages/facedisk/ui/src/api.ts",
+      "start": [108, 1],
+      "end": [108, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1",
+      "symbol": "fetch"
+    },
+    {
+      "id": "v_mount",
+      "role": "binding",
+      "path": "packages/heart-server/src/server/app.ts",
+      "start": [835, 1],
+      "end": [835, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1"
+    },
+    {
+      "id": "v_op",
+      "role": "receiver",
+      "path": "packages/heart-server/src/api/ops/tasks.ts",
+      "start": [234, 1],
+      "end": [234, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1",
+      "symbol": "tasks.diff"
+    },
+    {
+      "id": "v_dispatch",
+      "role": "receiver",
+      "path": "packages/heart-server/src/api/ops/tasks.ts",
+      "start": [260, 1],
+      "end": [260, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1",
+      "symbol": "svc.taskDiff"
+    },
+    {
+      "id": "v_service",
+      "role": "definition",
+      "path": "packages/heart-server/src/api/services/service.ts",
+      "start": [679, 1],
+      "end": [679, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1",
+      "symbol": "ProjectService.taskDiff"
+    },
+    {
+      "id": "v_test",
+      "role": "test",
+      "path": "packages/heart-server/src/server/task-diff.test.ts",
+      "start": [128, 1],
+      "end": [128, 2],
+      "fileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rule": "fixture/dispatch-v1"
+    }
+  ],
+  "relations": [
+    {
+      "channel": "http",
+      "basis": "matched"
+    },
+    {
+      "channel": "import-type",
+      "basis": "declared"
+    }
+  ],
+  "negative": {
+    "typeOnlyExecutable": false,
+    "unknownChannelMatched": false
+  },
+  "taskDiff": {
+    "operation": "tasks.diff",
+    "method": "GET",
+    "template": "/api/v1/projects/{projectId}/tasks/{taskId}/diff",
+    "scope": "tasks:read",
+    "siteCount": 2,
+    "declarationCount": 1,
+    "evidenceCount": 7,
+    "nodeCount": 2,
+    "operationCount": 1
+  }
+}

@@ -356,6 +356,8 @@ describe("backup and restore", () => {
     await writeSecret(join(root, "concierge", "shop", "transcript.jsonl"), "secret transcript\n");
     await writeSecret(join(root, "idempotency", "cached.json"), '{"body":"private"}\n');
     await writeFile(join(root, "notes.txt"), "visible");
+    await writeSecret(join(root, "painter", "shop", "current.json"), "cache-secret");
+    await writeSecret(join(root, "painter-edits", "shop", "state.json"), "owner-secret");
     const archive = join(base, "nosec.tar.gz");
     await backupDataRoot(root, archive, { noSecrets: true });
     const paths = await archivePaths(archive);
@@ -373,11 +375,70 @@ describe("backup and restore", () => {
       expect(paths).not.toContain(`root/${secretPath}`);
     }
     expect(paths).toContain("root/notes.txt");
+    expect(paths.some((p) => p.toLowerCase().startsWith("root/painter/"))).toBe(false);
+    expect(paths.some((p) => p.toLowerCase().startsWith("root/painter-edits/"))).toBe(false);
     const dest = join(base, "restored");
     await restoreDataRoot(archive, dest);
     expect(await readFile(join(dest, "notes.txt"), "utf8")).toBe("visible");
     expect(await new AuthStore(dest).list()).toEqual([]);
     expect(existsSync(join(dest, "auth"))).toBe(false);
+  });
+
+  it("keeps Painter cache out of both backup modes and owner edits only in full backups", async () => {
+    const base = await scratch();
+    const root = join(base, "data");
+    await scaffoldDataRoot(root);
+    await writeSecret(join(root, "painter", "shop", "current.json"), "derived");
+    await writeSecret(join(root, "painter-edits", "shop", "state.json"), "private edit");
+    await writeSecret(join(root, "projects", "painter", "project.json"), "{}\n");
+    for (const noSecrets of [false, true]) {
+      const archive = join(base, noSecrets ? "no-secrets.tar.gz" : "full.tar.gz");
+      await backupDataRoot(root, archive, { noSecrets });
+      const paths = await archivePaths(archive);
+      expect(paths.some((path) => path.toLowerCase().startsWith("root/painter/"))).toBe(false);
+      expect(paths).toContain("root/projects/painter/project.json");
+      expect(paths.some((path) => path.toLowerCase().startsWith("root/painter-edits/"))).toBe(
+        !noSecrets,
+      );
+      const dest = join(base, noSecrets ? "restored-no-secrets" : "restored-full");
+      await restoreDataRoot(archive, dest);
+      expect(existsSync(join(dest, "painter"))).toBe(false);
+      expect(existsSync(join(dest, "painter-edits", "shop", "state.json"))).toBe(!noSecrets);
+    }
+  });
+
+  it("rejects a case-aliased Painter cache path during restore before creating it", async () => {
+    const base = await scratch();
+    const archive = join(base, "bad-painter.tar.gz");
+    const body = Buffer.from("private cache");
+    const { createHash } = await import("node:crypto");
+    await writeTarGz(archive, [
+      {
+        path: "manifest.json",
+        kind: "file",
+        mode: 0o600,
+        body: Buffer.from(
+          JSON.stringify({
+            format: 1,
+            boofVersion: BOOF_VERSION,
+            schemaVersion: null,
+            files: [
+              {
+                path: "Painter/secret.json",
+                sha256: createHash("sha256").update(body).digest("hex"),
+                mode: 0o600,
+              },
+            ],
+          }),
+        ),
+      },
+      { path: "root", kind: "dir", mode: 0o700 },
+      { path: "root/Painter", kind: "dir", mode: 0o700 },
+      { path: "root/Painter/secret.json", kind: "file", mode: 0o600, body },
+    ]);
+    const dest = join(base, "restore");
+    await expect(restoreDataRoot(archive, dest)).rejects.toThrow(/forbidden Painter cache/i);
+    expect(existsSync(join(dest, "Painter"))).toBe(false);
   });
 
   it("classifies every private data-root layout path as secret or explicitly safe", async () => {
@@ -401,6 +462,8 @@ describe("backup and restore", () => {
       layout.idempotency,
       "/data/concierge/shop/transcript.jsonl",
       layout.audit,
+      layout.painter,
+      layout.painterEdits,
     ];
     expect(
       layoutPaths.every(
@@ -422,6 +485,8 @@ describe("backup and restore", () => {
       "webhooks/secrets.json",
       "webhooks/config.json",
       "audit/events.jsonl",
+      "painter/shop/current.json",
+      "painter-edits/shop/state.json",
     ];
     expect(paths.every((path) => classifyDataRootPath(path) !== "unclassified")).toBe(true);
     for (const path of paths.filter(

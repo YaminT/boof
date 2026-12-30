@@ -183,4 +183,5 @@ export const OP_COVERAGE: Record<string, { where: string } | { none: string }> =
   "concierge.reset": {
     where: "conciergeReset \u2014 useConcierge (ends the current conversation)",
   },
+  "painter.run": { where: "runPainter — PainterPage (status and Paint now)" },
 };

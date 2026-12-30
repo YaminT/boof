@@ -12,6 +12,7 @@ import {
   forgetEntry,
   gateOf,
   reachableWhileBlocked,
+  painterAllowedWithoutAgent,
   recallEntry,
   shouldRecheckOnOpen,
   rememberEntry,
@@ -44,9 +45,26 @@ describe("gateOf", () => {
 });
 
 describe("reachableWhileBlocked", () => {
-  it("leaves only the doctor and Settings open", () => {
+  it("leaves Doctor and Settings open, plus Painter only when the agent check alone blocks", () => {
     expect(reachableWhileBlocked({ name: "doctor" })).toBe(true);
     expect(reachableWhileBlocked({ name: "settings", pid: "a", page: "accounts" })).toBe(true);
+    const noAgent = { ...status(false), checks: [] };
+    expect(painterAllowedWithoutAgent(noAgent)).toBe(true);
+    expect(
+      reachableWhileBlocked(
+        { name: "painter", pid: "a", selection: { kind: "overview" } },
+        noAgent,
+      ),
+    ).toBe(true);
+    expect(
+      reachableWhileBlocked(
+        { name: "painter", pid: "a", selection: { kind: "overview" } },
+        { ...noAgent, checks: [{ id: "git", label: "Git", status: "fail", message: "missing" }] },
+      ),
+    ).toBe(false);
+    expect(
+      reachableWhileBlocked({ name: "painter", pid: "a", selection: { kind: "overview" } }),
+    ).toBe(false);
     for (const r of [
       { name: "overview", pid: "a" },
       { name: "tasks", pid: "a" },

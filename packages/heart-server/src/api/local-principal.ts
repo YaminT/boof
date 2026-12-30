@@ -12,7 +12,7 @@ import {
 
 /** The scopes the removed keyless local-mcp principal had: every scope except admin, auth:admin, settings:write. */
 export const MCP_REVIEW_SCOPES: readonly Scope[] = SCOPES.filter(
-  (s) => s !== "admin" && s !== "auth:admin" && s !== "settings:write",
+  (s) => s !== "admin" && s !== "auth:admin" && s !== "settings:write" && !s.startsWith("painter:"),
 );
 
 /** A local surface cannot act: an unknown, revoked or expired client, or `required` mode without one. */

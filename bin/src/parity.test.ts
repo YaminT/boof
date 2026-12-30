@@ -145,6 +145,114 @@ describe("read-only operations answer on both local surfaces", () => {
     expect(result.out).toContain("The assistant is not set up in this boof process.");
   });
 
+  it("runs and denies Painter status through the generated CLI command", async () => {
+    const settings = await new SettingsStore(root).load();
+    await new SettingsStore(root).save({ ...settings, painter: { enabled: true } });
+    const args = [
+      "painter",
+      "run",
+      "--input",
+      JSON.stringify({ projectId: "shop", request: { action: "status" } }),
+      "--json",
+      "-d",
+      root,
+    ];
+    const allowed = await cli(args);
+    expect(allowed.code, allowed.err.join("\n")).toBe(0);
+    expect(JSON.parse(allowed.out)).toMatchObject({
+      action: "status",
+      result: { publication: null },
+    });
+
+    await authStore.create({
+      name: "painter-no-read",
+      scopes: ["projects:read"],
+      trust: "trusted",
+    });
+    const denied = await cli(["--client", "painter-no-read", ...args]);
+    expect(denied.code).not.toBe(0);
+    expect(denied.err.join("\n")).toContain("forbidden_scope");
+  });
+
+  it("denies all twelve Painter actions through the generated CLI for each missing grant", async () => {
+    const at = "00000000-0000-0000-0000-000000000000";
+    const full = ["projects:read", "painter:read", "painter:refresh", "painter:edit", "tasks:read"];
+    const requests: Record<string, unknown>[] = [
+      { action: "status" },
+      { action: "paint", mode: "check" },
+      { action: "view", at },
+      { action: "node", at, nodeId: "n_x", section: "summary" },
+      { action: "connection", at, fromId: "n_x", toId: "n_y" },
+      { action: "pair", at, a: "n_x", b: "n_y" },
+      { action: "impact", at, nodeId: "n_x" },
+      { action: "search", at, term: "x" },
+      { action: "coverage", at },
+      { action: "evidence", at, evidenceId: "v_x" },
+      { action: "changes", taskId: "task-x" },
+      {
+        action: "save",
+        at,
+        expectedRevision: 0,
+        patch: { scope: "project", target: "n_x", pinned: true },
+      },
+    ];
+    const settings = await new SettingsStore(root).load();
+    await new SettingsStore(root).save({ ...settings, painter: { enabled: true } });
+    const needs = (r: Record<string, unknown>) =>
+      r.action === "paint"
+        ? "painter:refresh"
+        : r.action === "save"
+          ? "painter:edit"
+          : r.action === "changes"
+            ? "tasks:read"
+            : "painter:read";
+    let n = 0;
+    for (const request of requests) {
+      for (const missing of ["projects:read", needs(request)]) {
+        const name = `cli-${request.action}-${missing.replace(":", "-")}-${n++}`;
+        await authStore.create({
+          name,
+          scopes: full.filter((x) => x !== missing) as never,
+          trust: "trusted",
+        });
+        const out = await cli([
+          "--client",
+          name,
+          "painter",
+          "run",
+          "--input",
+          JSON.stringify({ projectId: "shop", request }),
+          "--json",
+          "-d",
+          root,
+        ]);
+        expect(out.code, `${request.action} without ${missing}`).not.toBe(0);
+        expect(out.err.join("\n")).toMatch(/forbidden_scope/);
+      }
+      // Wrong project for a client pinned elsewhere.
+      const other = `cli-${request.action}-other-${n++}`;
+      await authStore.create({
+        name: other,
+        scopes: full as never,
+        trust: "trusted",
+        projects: ["elsewhere"],
+      });
+      const denied = await cli([
+        "--client",
+        other,
+        "painter",
+        "run",
+        "--input",
+        JSON.stringify({ projectId: "shop", request }),
+        "--json",
+        "-d",
+        root,
+      ]);
+      expect(denied.code, `${request.action} other project`).not.toBe(0);
+      expect(denied.err.join("\n")).toMatch(/forbidden_project/);
+    }
+  });
+
   afterEach(async () => {
     await Promise.all(open.splice(0).map((c) => c.close()));
     await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });

@@ -78,6 +78,10 @@ export interface DataRootPaths {
   externalRuns: string;
   /** Last GitHub release check (`updates.json`, mode 0600). No credentials. */
   updates: string;
+  /** Rebuildable private Painter publications and syntax cache. */
+  painter: string;
+  /** Durable private Painter owner edits, deliberately separate from graph bytes. */
+  painterEdits: string;
 }
 
 export function dataRootPaths(root: string): DataRootPaths {
@@ -106,7 +110,19 @@ export function dataRootPaths(root: string): DataRootPaths {
     n8nSeen: join(root, "n8n", "seen.json"),
     externalRuns: join(root, "external-runs"),
     updates: join(root, "updates.json"),
+    painter: join(root, "painter"),
+    painterEdits: join(root, "painter-edits"),
   };
+}
+
+/** Private Painter directory for one registered project. */
+export function painterProjectDir(root: string, projectId: string): string {
+  return join(dataRootPaths(root).painter, assertKebabId(projectId));
+}
+
+/** Private durable edits for one registered project. */
+export function painterEditsProjectDir(root: string, projectId: string): string {
+  return join(dataRootPaths(root).painterEdits, assertKebabId(projectId));
 }
 
 /** Private Claude Agent SDK configuration folder for one project. */

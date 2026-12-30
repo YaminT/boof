@@ -33,6 +33,24 @@ export const ERROR_CODES = {
   forbidden_project: [403, "The client may not access this project."],
   forbidden_trust: [403, "The client has review trust: a human must approve this change."],
   project_root_not_allowed: [403, "The directory is outside security.allowedProjectRoots."],
+  painter_disabled: [404, "Painter is disabled by the server setting."],
+  painter_publication_missing: [
+    404,
+    "No current Painter publication exists; run an authorized paint.",
+  ],
+  painter_publication_stale: [409, "The selected Painter publication is stale or expired."],
+  painter_publication_invalid: [409, "The Painter publication failed its integrity check."],
+  painter_evidence_stale: [409, "The evidence source changed or is no longer available."],
+  painter_edit_conflict: [409, "Painter edits changed; reload before saving."],
+  painter_edit_target_stale: [
+    409,
+    "The Painter edit target is no longer in the current publication.",
+  ],
+  painter_worker_unavailable: [503, "Painter analysis is temporarily unavailable; retry shortly."],
+  painter_response_too_large: [
+    413,
+    "The Painter result exceeds the response limit; narrow the request.",
+  ],
   origin_not_allowed: [
     403,
     "The Origin header names a site that is not this server: a cross-site browser request.",

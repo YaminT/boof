@@ -203,6 +203,7 @@ describe("import boundaries", () => {
         ["packages/heart-server", "heart-server"],
         ["packages/facedisk", "facedisk"],
         ["packages/desktop", "desktop"],
+        ["packages/painter", "painter"],
         ["bin", "bin"],
       ]),
     );
@@ -219,6 +220,7 @@ describe("import boundaries", () => {
     expect(partOfFile("bin/src/project-cli.ts")).toBe("bin");
     expect(partOfFile("bin/src/headless.ts")).toBe("bin");
     expect(partOfFile("packages/desktop/src/main.ts")).toBe("desktop");
+    expect(partOfFile("packages/painter/src/contracts.ts")).toBe("painter");
     expect(partOfFile("scripts/x.ts")).toBeUndefined();
   });
 
@@ -392,6 +394,27 @@ describe("import boundaries", () => {
     expect(
       isAllowedImport("desktop", "bin", "packages/desktop/src/x.ts", "@boof/boof/boot", false),
     ).toBe(true);
+    expect(
+      isAllowedImport(
+        "heart-server",
+        "painter",
+        "packages/heart-server/src/painter.ts",
+        "@boof/painter",
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedImport(
+        "facedisk",
+        "painter",
+        "packages/facedisk/ui/src/painter.ts",
+        "@boof/painter",
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedImport("painter", "heart", "packages/painter/src/x.ts", "@boof/heart", false),
+    ).toBe(false);
   });
 
   it("has no stale allow-list entry", () => {

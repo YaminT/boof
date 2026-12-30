@@ -9,22 +9,26 @@ export function BottomBar({
   active,
   counts,
   go,
+  painterEnabled = false,
   moreContent,
 }: {
   active: NavKey | null;
   counts: NavCounts;
   go: (key: NavKey) => void;
+  painterEnabled?: boolean;
   /** Project menu and theme menu. */
   moreContent: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const tabs: { key: NavKey; label: string }[] = [
-    { key: "home", label: "Home" },
+    ...(painterEnabled
+      ? [{ key: "painter" as const, label: "Painter" }]
+      : [{ key: "home" as const, label: "Home" }]),
     { key: "overview", label: "Overview" },
     { key: "tasks", label: "Tasks" },
     { key: "plans", label: "Plans" },
   ];
-  const moreActive = active === "inbox" || active === "settings";
+  const moreActive = active === "inbox" || active === "settings" || active === "home";
   const tabClass = (on: boolean) =>
     cn(
       "focus-ring flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[length:var(--text-meta)]",
@@ -67,6 +71,14 @@ export function BottomBar({
           <SheetHeader className="p-0 px-2">
             <SheetTitle>More</SheetTitle>
           </SheetHeader>
+          <NavItem
+            label="Home"
+            active={active === "home"}
+            onClick={() => {
+              setOpen(false);
+              go("home");
+            }}
+          />
           <NavItem
             label="Inbox"
             count={counts.inbox}
